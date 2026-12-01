@@ -1,27 +1,36 @@
-import { useState } from 'react';
-import { lookup, parseLines, toLines } from '../utils.js';
+import { useMemo, useRef, useState } from 'react';
+import { lookup, normAr, parseLines, toLines } from '../utils.js';
 import { api } from '../api.js';
 import { useApp } from '../ctx.js';
 import { Ar, Empty, Hand, Mark, Pin, Section, SpeakBtn, Sticker, Tape } from '../ui.jsx';
 import { Confirm } from './teacher.jsx';
+import { Hint, Tip } from './editor.jsx';
 
 const COVERS = ['rose', 'sage', 'sky', 'butter', 'lilac', 'peach'];
 
 function BookForm({ onClose }) {
-  const { sections, run } = useApp();
+  const { sections, run, toast } = useApp();
   async function submit(e) {
     e.preventDefault();
     const f = e.target, d = Object.fromEntries(new FormData(f));
     const file = f.elements.file.files[0];
     const book = { section: d.section, title: d.title.trim(), author: d.author.trim(), level: d.level.trim(), description: d.description.trim(), url: d.url.trim() };
     if (file) book.file = file;
-    if (!file && !book.url) return;
+    if (!file && !book.url) { toast('Прикрепите файл или вставьте ссылку на книгу'); return; }
     if (await run(() => api.saveBook(book), 'Книга добавлена')) onClose();
   }
   return (
     <form className="paper pad" onSubmit={submit}>
       <Tape c="peach" r={-2} />
       <h2 className="h2">Новая книга</h2>
+      <Hint title="Как добавить книгу">
+        <ol>
+          <li>Выберите раздел (нет нужного — закройте форму и добавьте раздел справа от кнопки).</li>
+          <li><b>Файл</b> — PDF до 50 МБ: книга хранится на сайте и открывается только ученицам школы.</li>
+          <li><b>Или ссылка</b> — если файл большой: Google Диск («Все, у кого есть ссылка») или пост в Telegram-канале.</li>
+          <li>«Коротко о книге» поможет ученицам понять, для какого уровня она.</li>
+        </ol>
+      </Hint>
       <div className="grid2">
         <div><label htmlFor="b-s">Раздел</label><select id="b-s" name="section" required>{sections.map((s) => <option key={s.id} value={s.id}>{s.title}</option>)}</select></div>
         <div><label htmlFor="b-l">Уровень</label><input id="b-l" name="level" placeholder="Начальный / Средний / Любой" /></div>
@@ -39,9 +48,34 @@ function BookForm({ onClose }) {
 }
 
 /* ---------- рассказы с переводом по нажатию ---------- */
+const clean = (w) => String(w || '').replace(/[.,،؛;:!?؟«»"'()\[\]…]/g, '').trim();
+const storyWords = (text) => [...new Set(String(text || '').split(/\s+/).map(clean).filter(Boolean))];
+
+// общий словарь школы: слова всех глав и словарики всех рассказов
+function useSchoolDict() {
+  const { chapters, stories } = useApp();
+  return useMemo(() => [
+    ...chapters.flatMap((c) => [...(c.words || []), ...(c.extra || [])]),
+    ...stories.flatMap((x) => x.glossary || []),
+  ].filter((g) => g?.ar && g?.ru), [chapters, stories]);
+}
+const translateUrl = (w) => `https://translate.google.com/?sl=ar&tl=ru&text=${encodeURIComponent(w)}&op=translate`;
+
 function StoryReader({ story, onBack }) {
+  const { teacher, run } = useApp();
+  const dict = useSchoolDict();
+  const find = (w) => lookup(w, story.glossary) || lookup(w, dict);
   const [pick, setPick] = useState(null);
   const [showTr, setShowTr] = useState(false);
+  const [newRu, setNewRu] = useState('');
+  async function addWord() {
+    const ru = newRu.trim();
+    if (!ru) return;
+    const entry = { ar: pick.word, ru };
+    if (await run(() => api.saveStory({ id: story.id, glossary: [...(story.glossary || []), entry] }), 'Слово добавлено в словарик')) {
+      setPick({ ...pick, entry }); setNewRu('');
+    }
+  }
   const paragraphs = String(story.text || '').split(/\n+/).filter(Boolean);
   const trParas = String(story.translation || '').split(/\n+/).filter(Boolean);
   return (
@@ -55,14 +89,14 @@ function StoryReader({ story, onBack }) {
           <SpeakBtn text={story.text} label="Прочитать весь рассказ" />
           {story.audio_url && <audio controls src={story.audio_url} preload="none" />}
           <button className="btn soft sm" onClick={() => setShowTr(!showTr)}>{showTr ? 'Скрыть перевод' : 'Показать перевод'}</button>
-          <Hand className="mute">нажми на любое слово — увидишь перевод</Hand>
+          <Hand className="mute">{teacher ? 'нажмите на слово с пунктиром, чтобы сразу добавить перевод' : 'нажми на любое слово — увидишь перевод'}</Hand>
         </div>
         <div className="story-text" dir="rtl">
           {paragraphs.map((para, pi) => (
             <p key={pi}>
               {para.split(/(\s+)/).map((tok, ti) => (/^\s+$/.test(tok) || !tok ? tok : (
-                <button key={ti} type="button" className={`sw ${pick?.key === `${pi}-${ti}` ? 'on' : ''}`}
-                  onClick={() => { const g = lookup(tok, story.glossary); setPick({ key: `${pi}-${ti}`, word: tok.replace(/[.,،؛:!?؟«»]/g, ''), entry: g }); }}>{tok}</button>
+                <button key={ti} type="button" className={`sw ${pick?.key === `${pi}-${ti}` ? 'on' : ''} ${teacher && !find(tok) ? 'miss' : ''}`}
+                  onClick={() => { setNewRu(''); setPick({ key: `${pi}-${ti}`, word: clean(tok), entry: find(tok) }); }}>{tok}</button>
               )))}
               {showTr && trParas[pi] && <span className="story-tr" dir="ltr">{trParas[pi]}</span>}
             </p>
@@ -74,7 +108,18 @@ function StoryReader({ story, onBack }) {
           <Pin c="terra" />
           <button className="link pop-close" onClick={() => setPick(null)} aria-label="Закрыть">✕</button>
           <div className="row"><Ar className="pop-ar">{pick.entry?.ar || pick.word}</Ar><SpeakBtn text={pick.entry?.ar || pick.word} /></div>
-          <Hand className="pop-ru">{pick.entry ? pick.entry.ru : 'перевода пока нет в словарике'}</Hand>
+          {pick.entry ? <Hand className="pop-ru">{pick.entry.ru}</Hand> : (
+            <>
+              <Hand className="pop-ru mute">перевода пока нет в словарике</Hand>
+              {teacher ? (
+                <form className="row nowrap pop-add" onSubmit={(e) => { e.preventDefault(); addWord(); }}>
+                  <input value={newRu} onChange={(e) => setNewRu(e.target.value)} placeholder="перевод" aria-label="Перевод слова" autoFocus />
+                  <button className="btn sm">Добавить</button>
+                </form>
+              ) : null}
+              <a className="link small" href={translateUrl(pick.word)} target="_blank" rel="noopener noreferrer">посмотреть в переводчике →</a>
+            </>
+          )}
         </div>
       )}
     </div>
@@ -82,11 +127,37 @@ function StoryReader({ story, onBack }) {
 }
 
 function StoryForm({ story, onClose }) {
-  const { run } = useApp();
+  const { run, config, toast } = useApp();
+  const dict = useSchoolDict();
   const [text, setText] = useState(story?.text || '');
   const [gl, setGl] = useState(toLines(story?.glossary || []));
-  const missing = [...new Set(text.split(/\s+/).map((w) => w.replace(/[.,،؛:!?؟«»"]/g, '')).filter(Boolean))]
-    .filter((w) => !lookup(w, parseLines(gl)));
+  const [aiBusy, setAiBusy] = useState(false);
+  const trRef = useRef(null);
+  const glRef = useRef(null);
+  const own = parseLines(gl);
+  const notInOwn = storyWords(text).filter((w) => !lookup(w, own));
+  const fromSchool = notInOwn.filter((w) => lookup(w, dict));
+  const missing = notInOwn.filter((w) => !lookup(w, dict));
+  const addLines = (pairs) => {
+    const have = new Set(own.map((x) => normAr(x.ar)));
+    const add = pairs.filter((x) => x.ar && !have.has(normAr(x.ar)) && have.add(normAr(x.ar)));
+    if (add.length) setGl((g) => [g.trim(), toLines(add)].filter(Boolean).join('\n'));
+    return add.length;
+  };
+  const fillFromSchool = () => {
+    const n = addLines(fromSchool.map((w) => ({ ar: w, ru: lookup(w, dict).ru })));
+    toast(n ? `Добавлено из словаря школы: ${n}` : 'В словаре школы больше ничего не нашлось');
+  };
+  async function fillAi() {
+    setAiBusy(true);
+    try {
+      const r = await api.aiGlossary(text, trRef.current?.value || '');
+      const n = addLines(r.glossary || []);
+      toast(n ? `ИИ добавил слов: ${n} — проверьте перевод` : 'ИИ не нашёл новых слов');
+    } catch (e) { toast(e.message); }
+    setAiBusy(false);
+  }
+  const addEmpty = (w) => { setGl((g) => `${g.trim() ? `${g.trim()}\n` : ''}${w} — `); glRef.current?.focus(); setTimeout(() => { const el = glRef.current; if (el) { el.focus(); el.selectionStart = el.selectionEnd = el.value.length; } }, 0); };
   async function submit(e) {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
@@ -100,17 +171,46 @@ function StoryForm({ story, onClose }) {
     <form className="paper pad" onSubmit={submit}>
       <Tape c="peach" r={-2} />
       <h2 className="h2">{story?.id ? 'Изменить рассказ' : 'Новый рассказ'}</h2>
+      <Hint title="Как добавить рассказ с переводом по нажатию">
+        <ol>
+          <li>Вставьте арабский текст. Абзацы — с новой строки.</li>
+          <li>Перевод целиком — по желанию (ученица откроет его кнопкой).</li>
+          <li><b>Словарик</b> — это перевод по нажатию на слово. Слова из глав и других рассказов переводятся сами. Остальные: «✨ Заполнить с помощью ИИ», или нажмите на слово в списке «Без перевода» и впишите перевод.</li>
+          <li>Слова с <span className="ar">ال</span>, <span className="ar">و</span>, <span className="ar">ب</span> находятся сами: достаточно перевести <span className="ar">كِتَاب</span>, и <span className="ar">وَالْكِتَابُ</span> тоже откроется.</li>
+          <li>Уже в готовом рассказе нажмите на слово с пунктиром — и сразу впишите перевод.</li>
+        </ol>
+      </Hint>
       <div className="grid2">
         <div><label htmlFor="st-t">Название</label><input id="st-t" name="title" required defaultValue={story?.title} /></div>
         <div><label htmlFor="st-l">Уровень</label><input id="st-l" name="level" defaultValue={story?.level} placeholder="Начальный" /></div>
       </div>
       <label htmlFor="st-x">Текст на арабском (абзацы — с новой строки)</label>
       <textarea id="st-x" dir="rtl" rows={6} className="ar-input" value={text} onChange={(e) => setText(e.target.value)} required />
-      <label htmlFor="st-g">Словарик: слово — перевод (по одному в строке)</label>
-      <textarea id="st-g" dir="auto" rows={6} value={gl} onChange={(e) => setGl(e.target.value)} placeholder="كِتَابٌ — книга" />
-      {text && <p className="small mute">{missing.length ? <>Без перевода ({missing.length}): <span className="ar">{missing.slice(0, 20).join('، ')}</span></> : 'У всех слов есть перевод ✓'}</p>}
       <label htmlFor="st-r">Перевод целиком (абзацы — с новой строки)</label>
-      <textarea id="st-r" name="translation" rows={4} defaultValue={story?.translation} />
+      <Tip>По желанию: ученица откроет его кнопкой «Показать перевод». ИИ использует его как подсказку для словарика.</Tip>
+      <textarea id="st-r" name="translation" rows={4} defaultValue={story?.translation} ref={trRef} />
+      <label htmlFor="st-g">Словарик для перевода по нажатию: слово — перевод (по одному в строке)</label>
+      <Tip>Слова, которые уже есть в главах и других рассказах, переводятся сами. Остальные добавьте сюда — кнопками ниже или вручную.</Tip>
+      {text && (
+        <div className="row mb">
+          {config.ai_enabled
+            ? <button type="button" className="btn soft sm" onClick={fillAi} disabled={aiBusy}>{aiBusy ? 'ИИ составляет словарик…' : '✨ Заполнить словарик с помощью ИИ'}</button>
+            : <small className="tip">✨ С ИИ словарик заполняется одной кнопкой — его подключают в «Школа → Настройки».</small>}
+          {fromSchool.length > 0 && <button type="button" className="btn ghost sm" onClick={fillFromSchool}>Взять из словаря школы ({fromSchool.length})</button>}
+        </div>
+      )}
+      <textarea id="st-g" ref={glRef} dir="auto" rows={7} value={gl} onChange={(e) => setGl(e.target.value)} placeholder="كِتَابٌ — книга" />
+      {text && (
+        <div className="small gl-status">
+          {missing.length ? (
+            <>
+              <span className="pv-bad">Без перевода: {missing.length}</span> <span className="mute">— нажмите на слово, чтобы вписать перевод:</span>
+              <div className="cpick-sugg">{missing.slice(0, 40).map((w) => <button key={w} type="button" className="chip-sm ar" onClick={() => addEmpty(w)}>{w}</button>)}</div>
+            </>
+          ) : <span className="pv-ok">У всех слов есть перевод ✓</span>}
+          {fromSchool.length > 0 && <div className="mute">Ещё {fromSchool.length} слов переведутся сами из словаря школы ✓</div>}
+        </div>
+      )}
       <label htmlFor="st-a">Аудио чтения (по желанию)</label><input id="st-a" name="audio" type="file" accept="audio/*" />
       <div className="row mt"><button className="btn">Сохранить</button><button type="button" className="btn ghost" onClick={onClose}>Отмена</button></div>
     </form>
@@ -181,6 +281,7 @@ function Books() {
         </div>
         <input className="search" type="search" placeholder="Поиск книги" value={q} onChange={(e) => setQ(e.target.value)} aria-label="Поиск книги" />
       </div>
+      {teacher && !sections.length && <Tip>Сначала создайте раздел (например, «Грамматика» или «Словари»), затем добавьте в него книгу.</Tip>}
       {teacher && (
         <div className="row mb">
           {!adding && <button className="btn" onClick={() => setAdding(true)} disabled={!sections.length}>+ Добавить книгу</button>}

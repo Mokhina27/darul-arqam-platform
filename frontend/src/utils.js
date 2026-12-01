@@ -53,8 +53,40 @@ export function lookup(word, glossary) {
   return null;
 }
 
-let arVoice;
+// своя озвучка слов (записана преподавателем): точное совпадение, затем без огласовок
+const recorded = new Map();
+const recordedLoose = new Map();
+export function setRecordedAudio(chapters) {
+  recorded.clear(); recordedLoose.clear();
+  (chapters || []).forEach((c) => Object.entries(c.word_audio || {}).forEach(([ar, url]) => {
+    recorded.set(ar.trim(), url);
+    if (!recordedLoose.has(normAr(ar))) recordedLoose.set(normAr(ar), url);
+  }));
+}
+export const recordedUrl = (text) => recorded.get(String(text || '').trim()) || recordedLoose.get(normAr(text)) || '';
+
+let player;
 export function speak(text, rate = 0.8) {
+  const url = recordedUrl(text);
+  if (url) {
+    try {
+      window.speechSynthesis?.cancel();
+      if (!player) player = new Audio();
+      player.pause();
+      player.src = url;
+      const p = player.play();
+      if (p?.catch) p.catch(() => browserVoice(text, rate));
+      return true;
+    } catch { /* голос браузера ниже */ }
+  }
+  return browserVoice(text, rate);
+}
+
+let arVoice;
+export const hasArabicVoice = () => {
+  try { return !!window.speechSynthesis?.getVoices().some((v) => v.lang?.toLowerCase().startsWith('ar')); } catch { return false; }
+};
+function browserVoice(text, rate) {
   try {
     const synth = window.speechSynthesis;
     if (!synth) return false;

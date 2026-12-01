@@ -112,6 +112,8 @@ function createRealApi() {
     deleteApplication: (id) => req('DELETE', `applications/${id}/`),
     settings: () => req('GET', 'settings/'),
     saveSettings: (d) => req('PATCH', 'settings/', d),
+    aiTest: () => req('POST', 'ai/test/', {}),
+    aiGlossary: (text, translation) => req('POST', 'ai/glossary/', { text, translation }),
     // рассказы и озвучка
     stories: () => req('GET', 'stories/'),
     saveStory(st) {
@@ -122,6 +124,8 @@ function createRealApi() {
     deleteStory: (id) => req('DELETE', `stories/${id}/`),
     uploadChapterAudio(id, file) { const fd = new FormData(); fd.append('file', file); return req('POST', `chapters/${id}/audio/`, fd); },
     deleteChapterAudio: (id) => req('DELETE', `chapters/${id}/audio/`),
+    uploadWordAudio(id, ar, file) { const fd = new FormData(); fd.append('ar', ar); fd.append('file', file); return req('POST', `chapters/${id}/word_audio/`, fd); },
+    deleteWordAudio: (id, ar) => req('DELETE', `chapters/${id}/word_audio/?ar=${encodeURIComponent(ar)}`),
   };
 }
 

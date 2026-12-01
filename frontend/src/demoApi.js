@@ -74,7 +74,7 @@ export function createDemoApi() {
       { id: 4, student: 15, chapter: 1, text: 'اِسْمِي آسِيَا. أَنَا طَالِبَةٌ.', files: [], status: 'pending', teacher_comment: '', ai_comment: '', created_at: '2026-11-28T19:00', reviewed_at: null },
       { id: 1, student: 10, chapter: 1, text: 'اِسْمِي مَرْيَمُ. أَنَا طَالِبَةٌ. أَنَا مِنْ طَشْقَنْدَ.', files: [], status: 'approved', teacher_comment: 'Отлично, Марьям! Всё написано верно, харакаты на месте.', ai_comment: '', created_at: '2026-11-12T10:00', reviewed_at: '2026-11-12T18:00' },
     ],
-    settings: { school_name: 'Darul Arqam', contact_url: 'https://t.me/', currency: '₽', bot_username: 'darul_arqam_bot', week_words_count: 3, week_words_days: 7, arabic_font: 'scheherazade' },
+    settings: { school_name: 'Darul Arqam', contact_url: 'https://t.me/', currency: '₽', bot_username: 'darul_arqam_bot', week_words_count: 3, week_words_days: 7, arabic_font: 'scheherazade', ai_mode: 'manual', ai_key: 'demo' },
     applications: [
       { id: 1, full_name: 'Сафия Каримова', phone: '+998 90 123 45 67', course: 2, comment: 'Хочу вечером, после работы', status: 'new', created_at: '2026-11-28T15:20' },
       { id: 2, full_name: 'Робия Усманова', phone: '@robiya', course: 4, comment: '', status: 'done', created_at: '2026-11-20T11:00' },
@@ -221,16 +221,16 @@ export function createDemoApi() {
     async login(login) { role = /admin|director|руковод/i.test(login) ? 'admin' : /teacher|fatima|устаз/i.test(login) ? 'teacher' : 'student'; return this.me(); },
     async register(d) { const u = db.users.find((x) => x.id === 13); Object.assign(u, { full_name: d.full_name || u.full_name, phone: d.phone || u.phone, login: d.email || u.login, group: null }); role = 'newbie'; return this.me(); },
     async logout() { role = 'guest'; },
-    config: () => ok({ ...db.settings, ai_enabled: true, bot: db.settings.bot_username, telegram_enabled: true }),
+    config: () => { const { ai_key: k, ...rest } = db.settings; return ok({ ...rest, ai_enabled: !!k, ai_mode: k ? rest.ai_mode : 'manual', bot: db.settings.bot_username, telegram_enabled: true }); },
     async inviteInfo(code) { const g = db.groups.find((x) => x.invite_code === code) || fail('Ссылка устарела'); return ok({ name: g.name, course_title: courseTitle(g.course), teacher_name: nameOf(g.teacher) }); },
     async join(code) { const g = db.groups.find((x) => x.invite_code === code) || fail('Ссылка устарела — попросите преподавателя прислать новую'); me().group = g.id; ensureCharges(g); return this.me(); },
     async chapters() {
       const g = groupOf(me());
       const list = isT() ? db.chapters : db.chapters.filter((c) => g && c.course === g.course);
-      return ok(list.map((c) => { const open = isOpen(c); const base = { id: c.id, course: c.course, course_title: courseTitle(c.course), num: c.num, title: c.title, open }; return open ? { ...c, ...base } : base; })
+      return ok(list.map((c) => { const open = isOpen(c); const base = { id: c.id, course: c.course, course_title: courseTitle(c.course), num: c.num, title: c.title, open }; return open ? { word_audio: {}, ...c, ...base } : base; })
         .sort((a, b) => a.course - b.course || a.num - b.num));
     },
-    async saveChapter(ch) { if (ch.id) Object.assign(db.chapters.find((c) => c.id === ch.id), ch); else db.chapters.push({ ...ch, id: id() }); return ok(ch); },
+    async saveChapter(ch) { if (ch.id) { Object.assign(db.chapters.find((c) => c.id === ch.id), ch); return ok(ch); } const nc = { word_audio: {}, audio_url: '', ...ch, id: id() }; db.chapters.push(nc); return ok(nc); },
     async deleteChapter(cid) { db.chapters = db.chapters.filter((c) => c.id !== cid); },
     async groups() { if (isT()) return ok(myGroups().map(groupOut)); const g = groupOf(me()); return ok(g ? [groupOut(g)] : []); },
     async saveGroup(g) {
@@ -322,13 +322,15 @@ export function createDemoApi() {
     async addRecording(r) { db.recordings.unshift({ ...r, id: id(), created_at: now() }); },
     async deleteRecording(rid) { db.recordings = db.recordings.filter((r) => r.id !== rid); },
     async homework() {
-      if (!isT()) return ok(db.homework.filter((h) => h.student === me().id).map(hwOut));
+      if (!isT()) return ok(db.homework.filter((h) => h.student === me().id).map(hwOut).map((h) => (db.settings.ai_key && db.settings.ai_mode === 'auto_student' ? h : { ...h, ai_comment: '' })));
       const ids = myGroups().map((g) => g.id);
       return ok(db.homework.filter((h) => isA() || ids.includes(db.users.find((u) => u.id === h.student)?.group)).map(hwOut));
     },
     async submitHomework(chapter, text, files) {
       const fl = [...files].map((f) => ({ id: id(), name: f.name, content_type: f.type, url: URL.createObjectURL(f) }));
-      db.homework.unshift({ id: id(), student: me().id, chapter: +chapter, text, files: fl, status: 'pending', teacher_comment: '', ai_comment: '', created_at: now(), reviewed_at: null });
+      const hw = { id: id(), student: me().id, chapter: +chapter, text, files: fl, status: 'pending', teacher_comment: '', ai_comment: '', created_at: now(), reviewed_at: null };
+      db.homework.unshift(hw);
+      if (db.settings.ai_key && db.settings.ai_mode !== 'manual') setTimeout(() => { hw.ai_comment = 'Демо-проверка ИИ:\n• كتاب → كِتَابٌ — не хватает огласовок\n• هذا الكتاب جميلة → هٰذَا الْكِتَابُ جَمِيلٌ — «книга» мужского рода\nМолодец, почерк аккуратный!'; }, 2500);
     },
     async review(hid, st, comment) { Object.assign(db.homework.find((h) => h.id === hid), { status: st, teacher_comment: comment, reviewed_at: now() }); },
     async aiCheck(hid, approve) {
@@ -341,12 +343,12 @@ export function createDemoApi() {
       return ok(hwOut(h));
     },
     async courses() { return ok(db.courses.slice().sort((a, b) => a.sort - b.sort)); },
-    async saveCourse(c) { if (c.id) Object.assign(db.courses.find((x) => x.id === c.id), c); else db.courses.push({ ...c, id: id() }); },
+    async saveCourse(c) { if (c.id) { Object.assign(db.courses.find((x) => x.id === c.id), c); return ok(c); } const nc = { description: '', level: '', sort: db.courses.length + 1, show_in_catalog: false, ...c, id: id() }; db.courses.push(nc); return ok(nc); },
     async deleteCourse(cid) { db.courses = db.courses.filter((c) => c.id !== cid); },
-    async sections() { return ok(db.sections.map((s) => ({ ...s, books_count: db.books.filter((b) => b.section === s.id).length }))); },
+    async sections() { if (!isT() && !groupOf(me())) return ok([]); return ok(db.sections.map((s) => ({ ...s, books_count: db.books.filter((b) => b.section === s.id).length }))); },
     async saveSection(s) { if (s.id) Object.assign(db.sections.find((x) => x.id === s.id), s); else db.sections.push({ ...s, id: id() }); },
     async deleteSection(sid) { db.sections = db.sections.filter((s) => s.id !== sid); db.books = db.books.filter((b) => b.section !== sid); },
-    async books() { return ok(db.books.map((b) => ({ ...b, section_title: db.sections.find((s) => s.id === b.section)?.title, file_url: b.file_url || '' }))); },
+    async books() { if (!isT() && !groupOf(me())) return ok([]); return ok(db.books.map((b) => ({ ...b, section_title: db.sections.find((s) => s.id === b.section)?.title, file_url: b.file_url || '' }))); },
     async saveBook(b) {
       const { file, ...rest } = b;
       const extra = file ? { file_url: URL.createObjectURL(file), file_name: file.name, content_type: file.type } : {};
@@ -390,12 +392,21 @@ export function createDemoApi() {
     async applyCourse(d) { db.applications.unshift({ ...d, id: id(), status: 'new', created_at: now() }); },
     async setApplication(aid, st) { db.applications.find((a) => a.id === aid).status = st; },
     async deleteApplication(aid) { db.applications = db.applications.filter((a) => a.id !== aid); },
-    async settings() { return ok(db.settings); },
-    async saveSettings(d) { Object.assign(db.settings, d); return ok(db.settings); },
-    async stories() { return ok(db.stories.slice().sort((a, b) => a.sort - b.sort)); },
+    async settings() { const { ai_key: k, ...rest } = db.settings; return ok({ ...rest, ai_key_set: !!k, ai_key_tail: k ? k.slice(-4) : '' }); },
+    async saveSettings(d) { Object.assign(db.settings, d); return this.settings(); },
+    async aiTest() { if (!db.settings.ai_key) fail('Сначала вставьте ключ и сохраните настройки'); return ok({ ok: true }); },
+    async aiGlossary(text) {
+      const known = new Map(); [...db.chapters.flatMap((c) => [...(c.words || []), ...(c.extra || [])]), ...db.stories.flatMap((x) => x.glossary || [])].forEach((g) => known.set(g.ar, g.ru));
+      const words = [...new Set(String(text).split(/\s+/).map((w) => w.replace(/[.,،؛:!?؟«»"]/g, '')).filter(Boolean))];
+      await new Promise((r) => setTimeout(r, 600));
+      return ok({ glossary: words.map((w) => ({ ar: w, ru: known.get(w) || `перевод «${w}» (демо)` })) });
+    },
+    async stories() { if (!isT() && !groupOf(me())) return ok([]); return ok(db.stories.slice().sort((a, b) => a.sort - b.sort)); },
     async saveStory(st) { const { audio, ...rest } = st; const extra = audio ? { audio_url: URL.createObjectURL(audio) } : {}; if (st.id) Object.assign(db.stories.find((x) => x.id === st.id), rest, extra); else db.stories.push({ sort: db.stories.length + 1, audio_url: '', ...rest, ...extra, id: id() }); },
     async deleteStory(sid) { db.stories = db.stories.filter((x) => x.id !== sid); },
     async uploadChapterAudio(cid, file) { db.chapters.find((c) => c.id === cid).audio_url = URL.createObjectURL(file); },
     async deleteChapterAudio(cid) { db.chapters.find((c) => c.id === cid).audio_url = ''; },
+    async uploadWordAudio(cid, ar, file) { const c = db.chapters.find((x) => x.id === cid); c.word_audio = { ...(c.word_audio || {}), [ar]: URL.createObjectURL(file) }; return ok({ ar, url: c.word_audio[ar] }); },
+    async deleteWordAudio(cid, ar) { const c = db.chapters.find((x) => x.id === cid); const w = { ...(c.word_audio || {}) }; delete w[ar]; c.word_audio = w; },
   };
 }

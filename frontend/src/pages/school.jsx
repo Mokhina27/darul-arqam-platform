@@ -5,6 +5,7 @@ import { Empty, Hand, Mark, Section, Sticker, Tape } from '../ui.jsx';
 import { fmt } from '../utils.js';
 import { monthLabel, useMoney } from './finance.jsx';
 import { Catalog, Confirm } from './teacher.jsx';
+import { Hint } from './editor.jsx';
 
 function Reports() {
   const money = useMoney();
@@ -73,15 +74,29 @@ function Applications() {
   ) : <Empty>заявок пока нет</Empty>;
 }
 
+const AI_MODES = [
+  ['manual', 'По кнопке', 'преподаватель сам нажимает «Проверить ИИ» в «Проверке»'],
+  ['auto', 'Сразу после сдачи', 'ИИ проверяет фото и текст за минуту; замечания видит только преподаватель'],
+  ['auto_student', 'Сразу — ученица видит ошибки', 'ученица через минуту видит замечания ИИ, а оценку ставит преподаватель'],
+];
+
 function Settings() {
-  const { run } = useApp();
+  const { run, toast } = useApp();
   const [s, setS] = useState(null);
+  const [testing, setTesting] = useState(false);
   useEffect(() => { api.settings().then(setS); }, []);
   if (!s) return <Hand className="loading">загружаю…</Hand>;
   async function save(e) {
     e.preventDefault();
-    const d = Object.fromEntries(new FormData(e.target));
-    await run(() => api.saveSettings({ ...d, week_words_count: +d.week_words_count, week_words_days: +d.week_words_days }), 'Настройки сохранены');
+    const { ai_key_new: key = '', ...d } = Object.fromEntries(new FormData(e.target));
+    const body = { ...d, week_words_count: +d.week_words_count, week_words_days: +d.week_words_days };
+    if (key.trim()) body.ai_key = key.trim();
+    if (await run(async () => setS(await api.saveSettings(body)), key.trim() ? 'Настройки и ключ сохранены — нажмите «Проверить ключ»' : 'Настройки сохранены')) e.target.elements.ai_key_new.value = '';
+  }
+  async function test() {
+    setTesting(true);
+    try { await api.aiTest(); toast('Ключ работает ✓ ИИ-проверка включена'); } catch (err) { toast(err.message); }
+    setTesting(false);
   }
   return (
     <form className="paper pad form-narrow" onSubmit={save}>
@@ -107,6 +122,35 @@ function Settings() {
         <div><label htmlFor="ss-wd">Обновлять каждые</label><select id="ss-wd" name="week_words_days" defaultValue={s.week_words_days}>{[3, 5, 7, 10, 14].map((n) => <option key={n} value={n}>{n} дней</option>)}</select></div>
       </div>
       <p className="small mute">Слова подбираются сами из главы, которую группа проходит сейчас, — у каждой группы свои.</p>
+
+      <h3 className="sub-h">ИИ-проверка домашки (фото, PDF и текст)</h3>
+      <div className={`ai-status ${s.ai_key_set || s.ai_from_server ? 'on' : ''}`}>
+        {s.ai_key_set ? <>ИИ подключён ✓ <span className="mute">ключ …{s.ai_key_tail}</span></> : s.ai_from_server ? 'ИИ подключён ✓ (ключ задан на сервере)' : 'ИИ пока не подключён'}
+      </div>
+      <Hint title="Как подключить ИИ — 5 минут">
+        <ol>
+          <li>Откройте <a href="https://console.anthropic.com" target="_blank" rel="noopener noreferrer">console.anthropic.com</a> и зарегистрируйтесь (это отдельный кабинет Claude для разработчиков).</li>
+          <li>В разделе <b>Billing</b> пополните баланс картой Visa или Mastercard. Деньги списываются по факту: проверка одной домашки с фото стоит несколько центов.</li>
+          <li>В разделе <b>API Keys</b> нажмите <b>Create Key</b> и скопируйте ключ — он начинается с <code>sk-ant-</code> и показывается один раз.</li>
+          <li>Вставьте его в поле ниже, нажмите «Сохранить», затем «Проверить ключ».</li>
+        </ol>
+        <p>ИИ читает текст, фото тетради и PDF, сверяет с заданием и словами главы и пишет ошибки «было → нужно». Голосовые и видео он не слушает — их проверяет преподаватель.</p>
+      </Hint>
+      <label htmlFor="ss-ai">{s.ai_key_set ? 'Заменить ключ' : 'Ключ Claude API'}</label>
+      <input id="ss-ai" name="ai_key_new" type="password" autoComplete="off" placeholder={s.ai_key_set ? 'оставьте пустым, чтобы не менять' : 'sk-ant-…'} />
+      <div className="row">
+        <button type="button" className="btn soft sm" onClick={test} disabled={testing || !(s.ai_key_set || s.ai_from_server)}>{testing ? 'Проверяю…' : 'Проверить ключ'}</button>
+        {s.ai_key_set && <Confirm onYes={() => run(async () => setS(await api.saveSettings({ ai_key: '' })), 'Ключ удалён')}>Удалить ключ</Confirm>}
+      </div>
+      <label className="mt">Когда ИИ проверяет домашку</label>
+      <div className="ai-modes">
+        {AI_MODES.map(([k, t, d]) => (
+          <label key={k} className="ai-mode">
+            <input type="radio" name="ai_mode" value={k} defaultChecked={(s.ai_mode || 'manual') === k} />
+            <span><b>{t}</b><small>{d}</small></span>
+          </label>
+        ))}
+      </div>
       <button className="btn mt">Сохранить</button>
     </form>
   );

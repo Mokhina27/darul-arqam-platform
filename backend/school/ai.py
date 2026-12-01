@@ -1,10 +1,38 @@
 """ИИ-проверка домашки через Claude API."""
 import base64
 import io
+import logging
+import re
+import threading
 
 import anthropic
 from django.conf import settings
 from PIL import Image, ImageOps
+
+log = logging.getLogger(__name__)
+
+
+def api_key():
+    """Ключ из «Школа → Настройки», иначе из .env на сервере."""
+    from .models import SiteSettings
+    return (SiteSettings.get().ai_key or "").strip() or settings.ANTHROPIC_API_KEY
+
+
+def enabled():
+    return bool(api_key())
+
+
+def mode():
+    from .models import SiteSettings
+    return SiteSettings.get().ai_mode if enabled() else "manual"
+
+
+def _client():
+    return anthropic.Anthropic(api_key=api_key())
+
+
+def _text(msg):
+    return "".join(b.text for b in msg.content if b.type == "text").strip()
 
 PROMPT = """Ты — заботливая преподавательница арабского языка в онлайн-школе Darul Arqam. Проверь домашнее задание ученицы.
 
@@ -60,7 +88,61 @@ def check_homework(hw):
         answer=hw.text or "(ответ только в файлах выше)",
     )})
 
-    client = anthropic.Anthropic(api_key=settings.ANTHROPIC_API_KEY)
-    msg = client.messages.create(model=settings.AI_MODEL, max_tokens=1500,
-                                 messages=[{"role": "user", "content": content}])
-    return "".join(b.text for b in msg.content if b.type == "text").strip()
+    msg = _client().messages.create(model=settings.AI_MODEL, max_tokens=1500,
+                                    messages=[{"role": "user", "content": content}])
+    return _text(msg)
+
+
+def check_in_background(hw_id):
+    """Автопроверка сразу после сдачи: не задерживает ученицу, результат появится через минуту."""
+    def job():
+        from django.db import connection
+
+        from . import telegram
+        from .models import Homework
+        try:
+            hw = Homework.objects.select_related("chapter", "student").get(pk=hw_id)
+            comment = check_homework(hw)
+            Homework.objects.filter(pk=hw_id, ai_comment="").update(ai_comment=comment)
+            if mode() == "auto_student":
+                telegram.notify(hw.student, "🤖 ИИ проверил твою домашку — посмотри замечания в кабинете. Оценку поставит преподаватель.",
+                                telegram.site_button("Открыть", "hw"))
+        except Exception:  # noqa: BLE001 — автопроверка не должна мешать сдаче домашки
+            log.exception("ИИ-автопроверка домашки %s не удалась", hw_id)
+        finally:
+            connection.close()
+    threading.Thread(target=job, daemon=True).start()
+
+
+GLOSSARY_PROMPT = """Составь словарик к арабскому тексту для ученицы, которая учит арабский.
+Для каждого слова текста — в том виде, как оно написано в тексте (с огласовками и приставками وَ، الْ، بِ и т. п.) — дай короткий русский перевод в этом контексте.
+Строго по одному слову в строке, формат: арабское слово — перевод
+Без нумерации, заголовков и пояснений, без повторов. Слово Аллах пиши как «Аллаh».
+
+Текст:
+{text}
+
+Перевод текста целиком (для контекста):
+{translation}"""
+_SPLIT = re.compile(r"\s+[—–-]\s+|\s*[—–]\s*")
+_ARABIC = re.compile(r"[\u0600-\u06FF]")
+
+
+def glossary(text, translation=""):
+    msg = _client().messages.create(model=settings.AI_MODEL, max_tokens=6000, messages=[{"role": "user", "content": GLOSSARY_PROMPT.format(
+        text=text[:6000], translation=(translation or "—")[:6000])}])
+    items, seen = [], set()
+    for line in _text(msg).splitlines():
+        parts = _SPLIT.split(line.strip().lstrip("-•* ").strip(), maxsplit=1)
+        if len(parts) != 2:
+            continue
+        ar, ru = parts[0].strip(), parts[1].strip()
+        if ar and ru and _ARABIC.search(ar) and ar not in seen:
+            seen.add(ar)
+            items.append({"ar": ar[:200], "ru": ru[:300]})
+    return items[:1000]
+
+
+def ping():
+    """Проверка ключа из настроек."""
+    _client().messages.create(model=settings.AI_MODEL, max_tokens=5, messages=[{"role": "user", "content": "Ответь словом: ок"}])

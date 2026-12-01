@@ -12,7 +12,7 @@ from django.core import signing
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.core.mail import send_mail
 from django.db.models import Sum
-from django.http import FileResponse, Http404, HttpResponse
+from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import serializers, status, viewsets
@@ -23,8 +23,9 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from . import telegram
+from .files import file_response
 from .learning import due_words, progress, record_game
-from .models import Application, Chapter, Charge, Payment, Profile, SiteSettings, Story, TeacherPayout
+from .models import Application, Chapter, Charge, Payment, Profile, SiteSettings, Story, TeacherPayout, WordAudio
 from .permissions import IsAdmin, IsTeacher, ReadOrTeacher, is_admin, is_teacher
 
 User = get_user_model()
@@ -266,7 +267,11 @@ class StoryViewSet(viewsets.ModelViewSet):
     serializer_class = StorySerializer
     permission_classes = [ReadOrTeacher]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
-    queryset = Story.objects.all()
+
+    def get_queryset(self):
+        from .permissions import student_group
+        qs = Story.objects.all()
+        return qs if is_teacher(self.request.user) or student_group(self.request.user) else qs.none()
 
     def perform_create(self, serializer):
         serializer.save(created_by=self.request.user)
@@ -280,7 +285,7 @@ def story_audio(request, pk):
     s = get_object_or_404(Story, pk=pk)
     if not s.audio:
         raise Http404
-    return FileResponse(s.audio.open("rb"))
+    return file_response(request, s.audio)
 
 
 # ---------- Озвучка главы ----------
@@ -308,11 +313,54 @@ def chapter_audio(request, pk):
     ch = get_object_or_404(Chapter, pk=pk)
     if not ch.audio:
         raise Http404
-    return FileResponse(ch.audio.open("rb"))
+    return file_response(request, ch.audio)
+
+
+# ---------- Озвучка отдельных слов ----------
+def _word_key(request):
+    ar = (request.query_params.get("ar") or request.data.get("ar") or "").strip()[:200]
+    if not ar:
+        raise ValidationError({"ar": "Не указано слово"})
+    return ar
+
+
+@api_view(["POST", "DELETE"])
+@permission_classes([IsTeacher])
+def word_audio_upload(request, pk):
+    ch = get_object_or_404(Chapter, pk=pk)
+    ar = _word_key(request)
+    old = WordAudio.objects.filter(chapter=ch, ar=ar).first()
+    if request.method == "DELETE":
+        if old:
+            old.file.delete(save=False)
+            old.delete()
+        return Response(status=status.HTTP_204_NO_CONTENT)
+    f = request.FILES.get("file")
+    ctype = (f.content_type or "") if f else ""
+    if not f or not (ctype.startswith("audio/") or ctype in ("video/mp4", "video/webm")):
+        raise ValidationError({"file": "Прикрепите аудиофайл"})
+    if f.size > 5 * 1024 * 1024:
+        raise ValidationError({"file": "Файл больше 5 МБ — запишите слово покороче"})
+    if old:
+        old.file.delete(save=False)
+        old.delete()
+    wa = WordAudio(chapter=ch, ar=ar)
+    wa.file.save(f.name or "word.m4a", f, save=True)
+    return Response({"ar": ar, "url": signed("words/audio", wa.id)}, status=status.HTTP_201_CREATED)
+
+
+@api_view(["GET"])
+@authentication_classes([])
+@permission_classes([AllowAny])
+def word_audio(request, pk):
+    check_sig(request, "words/audio", pk)
+    wa = get_object_or_404(WordAudio, pk=pk)
+    return file_response(request, wa.file)
 
 
 # ---------- Настройки школы ----------
-SETTINGS_FIELDS = ["school_name", "contact_url", "currency", "bot_username", "week_words_count", "week_words_days", "arabic_font"]
+SETTINGS_FIELDS = ["school_name", "contact_url", "currency", "bot_username", "week_words_count", "week_words_days", "arabic_font", "ai_mode"]
+AI_MODE_KEYS = {"manual", "auto", "auto_student"}
 
 
 @api_view(["GET", "PATCH"])
@@ -327,7 +375,53 @@ def site_settings(request):
                     val = max(1, min(30, int(val or 1)))
                 if f == "arabic_font" and val not in ("scheherazade", "amiri"):
                     continue
+                if f == "ai_mode" and val not in AI_MODE_KEYS:
+                    continue
                 setattr(s, f, str(val).strip().lstrip("@") if f == "bot_username" else val)
+        if "ai_key" in request.data:
+            s.ai_key = str(request.data.get("ai_key") or "").strip()[:300]
         s.save()
-    return Response({f: getattr(s, f) for f in SETTINGS_FIELDS})
+    key = (s.ai_key or "").strip()
+    return Response({**{f: getattr(s, f) for f in SETTINGS_FIELDS},
+                     "ai_key_set": bool(key), "ai_key_tail": key[-4:] if key else "",
+                     "ai_from_server": bool(settings.ANTHROPIC_API_KEY) and not key})
+
+
+# ---------- ИИ: проверка ключа и словарик для рассказа ----------
+def _ai_error(e):
+    text = str(e)
+    if "401" in text or "authentication" in text.lower():
+        return "Ключ не подошёл — проверьте, что скопировали его целиком"
+    if "credit" in text.lower() or "billing" in text.lower():
+        return "На счёте Claude закончились средства — пополните баланс в консоли Anthropic"
+    return f"ИИ не ответил: {text[:200]}"
+
+
+@api_view(["POST"])
+@permission_classes([IsAdmin])
+def ai_test(request):
+    from . import ai
+    if not ai.enabled():
+        raise ValidationError({"detail": "Сначала вставьте ключ и сохраните настройки"})
+    try:
+        ai.ping()
+    except Exception as e:  # noqa: BLE001
+        raise ValidationError({"detail": _ai_error(e)}) from e
+    return Response({"ok": True})
+
+
+@api_view(["POST"])
+@permission_classes([IsTeacher])
+def ai_glossary(request):
+    from . import ai
+    if not ai.enabled():
+        raise ValidationError({"detail": "ИИ не подключён: руководитель добавляет ключ в «Школа → Настройки»"})
+    text = str(request.data.get("text") or "").strip()
+    if not text:
+        raise ValidationError({"detail": "Сначала вставьте арабский текст рассказа"})
+    try:
+        items = ai.glossary(text, str(request.data.get("translation") or ""))
+    except Exception as e:  # noqa: BLE001
+        raise ValidationError({"detail": _ai_error(e)}) from e
+    return Response({"glossary": items})
 

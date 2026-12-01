@@ -45,7 +45,7 @@ else
   SEED=$(ask "Добавить пример курса с 3 главами и рассказ? (д/н)" "д")
   TG_TOKEN=$(ask "Токен Telegram-бота от @BotFather (Enter — пропустить)" "")
   TG_NAME=""
-  [ -n "$TG_TOKEN" ] && TG_NAME=$(ask "Имя бота без @ (например darul_arqam_bot)")
+  [ -n "$TG_TOKEN" ] && TG_NAME=$(ask "Имя бота без @ (например darul_arqam_bot)" | tr -d " @")
   AI_KEY=$(ask "Ключ ИИ-проверки Anthropic (Enter — пропустить)" "")
   gen() { openssl rand -hex "$1"; }
   umask 077
@@ -59,10 +59,10 @@ ADMIN_NAME='${ADMIN_NAME//\'/}'
 SCHOOL_CONTACT_URL='$CONTACT'
 SCHOOL_CURRENCY=₽
 SEED_DEMO=$([ "$SEED" = "д" ] || [ "$SEED" = "y" ] && echo 1 || echo 0)
-TELEGRAM_BOT_TOKEN=$TG_TOKEN
-TELEGRAM_BOT_USERNAME=$TG_NAME
+TELEGRAM_BOT_TOKEN='$TG_TOKEN'
+TELEGRAM_BOT_USERNAME='$TG_NAME'
 TELEGRAM_WEBHOOK_SECRET=$(gen 16)
-ANTHROPIC_API_KEY=$AI_KEY
+ANTHROPIC_API_KEY='$AI_KEY'
 AI_MODEL=claude-sonnet-5-5
 ENV
   chmod 600 .env

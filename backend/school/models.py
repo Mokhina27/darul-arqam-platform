@@ -104,6 +104,22 @@ class Chapter(models.Model):
         return f"{self.course} — {self.num}. {self.title}"
 
 
+class WordAudio(models.Model):
+    """Озвучка отдельного слова или фразы голосом преподавателя."""
+    chapter = models.ForeignKey(Chapter, on_delete=models.CASCADE, related_name="word_audio", verbose_name="Глава")
+    ar = models.CharField("Слово", max_length=200)
+    file = models.FileField("Аудио", upload_to="audio/words/")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        unique_together = [("chapter", "ar")]
+        verbose_name = "Озвучка слова"
+        verbose_name_plural = "Озвучка слов"
+
+    def __str__(self):
+        return self.ar
+
+
 class Recording(models.Model):
     group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="recordings", verbose_name="Группа")
     chapter_num = models.PositiveIntegerField("Номер главы")
@@ -122,7 +138,7 @@ class Homework(models.Model):
     STATUSES = [(PENDING, "На проверке"), (APPROVED, "Принято"), (REVISE, "Нужно исправить")]
 
     student = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="homework", verbose_name="Ученица")
-    chapter = models.ForeignKey(Chapter, null=True, blank=True, on_delete=models.SET_NULL, related_name="homework", verbose_name="Глава")
+    chapter = models.ForeignKey(Chapter, null=True, blank=True, on_delete=models.SET_NULL, related_name="homeworks", verbose_name="Глава")
     text = models.TextField("Ответ", blank=True)
     status = models.CharField("Статус", max_length=20, choices=STATUSES, default=PENDING)
     teacher_comment = models.TextField("Комментарий преподавателя", blank=True)
@@ -257,6 +273,10 @@ class Book(models.Model):
         return self.title
 
 
+AI_MODES = [("manual", "По кнопке преподавателя"), ("auto", "Сразу после сдачи — видит преподаватель"),
+            ("auto_student", "Сразу после сдачи — ошибки видит и ученица")]
+
+
 class SiteSettings(models.Model):
     """Настройки школы — меняет руководитель прямо на платформе."""
     school_name = models.CharField("Название школы", max_length=200, default="Darul Arqam")
@@ -267,6 +287,8 @@ class SiteSettings(models.Model):
     week_words_days = models.PositiveIntegerField("Обновлять слова каждые N дней", default=7)
     arabic_font = models.CharField("Арабский шрифт", max_length=20, default="scheherazade",
                                    choices=[("scheherazade", "Scheherazade New"), ("amiri", "Amiri")])
+    ai_key = models.CharField("Ключ Claude API для ИИ-проверки", max_length=300, blank=True)
+    ai_mode = models.CharField("Когда ИИ проверяет домашку", max_length=20, default="manual", choices=AI_MODES)
 
     class Meta:
         verbose_name = "Настройки школы"

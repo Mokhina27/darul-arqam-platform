@@ -96,7 +96,7 @@ class Migration(migrations.Migration):
                 ("ai_comment", models.TextField(blank=True, verbose_name="Проверка ИИ")),
                 ("created_at", models.DateTimeField(auto_now_add=True, verbose_name="Сдано")),
                 ("reviewed_at", models.DateTimeField(blank=True, null=True, verbose_name="Проверено")),
-                ("chapter", models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name="homework", to="school.chapter", verbose_name="Глава")),
+                ("chapter", models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name="homeworks", to="school.chapter", verbose_name="Глава")),
                 ("reviewed_by", models.ForeignKey(blank=True, null=True, on_delete=django.db.models.deletion.SET_NULL, related_name="+", to=settings.AUTH_USER_MODEL)),
                 ("student", models.ForeignKey(on_delete=django.db.models.deletion.CASCADE, related_name="homework", to=settings.AUTH_USER_MODEL, verbose_name="Ученица")),
             ],

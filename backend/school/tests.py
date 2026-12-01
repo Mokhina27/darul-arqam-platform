@@ -1,9 +1,11 @@
 """Автотесты основных сценариев. Запуск: python manage.py test school"""
 from io import StringIO
 
+from django.core.files.uploadedfile import SimpleUploadedFile
+
 from django.contrib.auth import get_user_model
 from django.core.management import call_command
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from rest_framework.authtoken.models import Token
 from rest_framework.test import APIClient
 
@@ -175,3 +177,51 @@ class PlatformFlowTest(TestCase):
         self.assertEqual(su.profile.full_name, "Новое имя")
         self.assertEqual(su.profile.role, Profile.STUDENT)
         self.assertEqual(s.get("/api/staff/").status_code, 403)
+
+    def test_word_audio_and_range(self):
+        self._chapters()
+        g = self._group()
+        s, _ = self._student()
+        s.post("/api/join/", {"code": g["invite_code"]}, format="json")
+        ch = self.t.get("/api/chapters/").json()[0]["id"]
+        snd = SimpleUploadedFile("word.m4a", b"0123456789" * 20, content_type="audio/mp4")
+        r = self.t.post(f"/api/chapters/{ch}/word_audio/", {"ar": "كِتَابٌ", "file": snd})
+        self.assertEqual(r.status_code, 201, r.content)
+        url = s.get("/api/chapters/").json()[0]["word_audio"]["كِتَابٌ"]
+        full = APIClient().get(url)
+        self.assertEqual(full.status_code, 200)
+        part = APIClient().get(url, HTTP_RANGE="bytes=0-9")
+        self.assertEqual(part.status_code, 206)
+        self.assertEqual(part["Content-Range"], "bytes 0-9/200")
+        self.assertEqual(part.content, b"0123456789")
+        self.assertEqual(s.post(f"/api/chapters/{ch}/word_audio/", {"ar": "x"}).status_code, 403)
+        from urllib.parse import quote
+        self.assertEqual(self.t.delete(f"/api/chapters/{ch}/word_audio/?ar={quote('كِتَابٌ')}").status_code, 204)
+        self.assertEqual(s.get("/api/chapters/").json()[0]["word_audio"], {})
+
+    @override_settings(ANTHROPIC_API_KEY="")
+    def test_ai_settings(self):
+        self.assertFalse(APIClient().get("/api/config/").json()["ai_enabled"])
+        r = self.a.patch("/api/settings/", {"ai_key": "sk-ant-test-1234", "ai_mode": "auto_student"}, format="json")
+        self.assertEqual(r.status_code, 200, r.content)
+        body = r.json()
+        self.assertTrue(body["ai_key_set"])
+        self.assertEqual(body["ai_key_tail"], "1234")
+        self.assertNotIn("ai_key", body)  # сам ключ наружу не отдаём
+        cfg = APIClient().get("/api/config/").json()
+        self.assertTrue(cfg["ai_enabled"])
+        self.assertEqual(cfg["ai_mode"], "auto_student")
+        self.assertEqual(self.a.patch("/api/settings/", {"ai_mode": "bad"}, format="json").json()["ai_mode"], "auto_student")
+        self.assertEqual(self.t.patch("/api/settings/", {"ai_key": "x"}, format="json").status_code, 403)
+        self.a.patch("/api/settings/", {"ai_key": ""}, format="json")
+        self.assertFalse(APIClient().get("/api/config/").json()["ai_enabled"])
+        self.assertEqual(self.t.post("/api/ai/glossary/", {"text": "كتاب"}, format="json").status_code, 400)
+
+    def test_library_closed_without_group(self):
+        self.a.post("/api/stories/", {"title": "Рассказ", "text": "كتاب", "glossary": []}, format="json")
+        s, _ = self._student("newbie@mail.ru")
+        self.assertEqual(s.get("/api/stories/").json(), [])
+        self.assertEqual(s.get("/api/library/books/").json(), [])
+        g = self._group()
+        s.post("/api/join/", {"code": g["invite_code"]}, format="json")
+        self.assertEqual(len(s.get("/api/stories/").json()), 1)

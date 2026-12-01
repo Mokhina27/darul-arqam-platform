@@ -16,9 +16,8 @@ export function WordBoard({ words }) {
         <div key={i} className={`note note-${NOTE_COLORS[i % NOTE_COLORS.length]}`} style={{ '--t': `${tilt(i)}deg` }}>
           {i % 3 === 0 ? <Tape c={NOTE_COLORS[(i + 2) % 6]} r={tilt(i + 1) * 2} /> : i % 3 === 1 ? <Pin c={i % 2 ? 'terra' : 'olive'} /> : null}
           <span className="note-n">{String(i + 1).padStart(2, '0')}</span>
-          <SpeakBtn text={w.ar} className="note-speak" />
           <Ar className="note-ar">{w.ar}</Ar>
-          <Hand className="note-ru">{w.ru}</Hand>
+          <div className="note-foot"><SpeakBtn text={w.ar} className="note-speak" /><Hand className="note-ru">{w.ru}</Hand></div>
         </div>
       ))}
     </div>
@@ -95,6 +94,7 @@ function ChapterBody({ ch }) {
       <Section title="Новые слова" note={`${ch.words?.length || 0} слов — нажми на динамик, чтобы послушать`}>
         {ch.audio_url && <div className="audio-note"><Hand>озвучка устазы</Hand><audio controls src={ch.audio_url} preload="none" /></div>}
         <WordBoard words={ch.words} />
+        {ch.words?.length > 0 && <p className="small mute">Закрепить слова помогут <a href="#games" className="link">игры</a>: карточки, тест, пары и пазл из букв.</p>}
       </Section>
       {ch.extra?.length > 0 && <Section title="Можно использовать" note="бонусные слова"><Scraps words={ch.extra} /></Section>}
       {ch.phrases?.length > 0 && <Section title="Фразы"><Strips phrases={ch.phrases} /></Section>}
@@ -211,9 +211,8 @@ export function WeekWords() {
         {ww.words.map((w, i) => (
           <div key={w.ar} className={`note note-${['butter', 'rose', 'sage', 'sky', 'lilac'][i % 5]} ww`} style={{ '--t': `${[-2, 1.5, -1, 2, -1.5][i % 5]}deg` }}>
             {i % 2 ? <Tape c="peach" r={4} /> : <Pin c="terra" />}
-            <SpeakBtn text={w.ar} className="note-speak" />
             <Ar className="ww-ar">{w.ar}</Ar>
-            <Hand className="ww-ru">{w.ru}</Hand>
+            <div className="note-foot center"><SpeakBtn text={w.ar} className="note-speak" /><Hand className="ww-ru">{w.ru}</Hand></div>
           </div>
         ))}
       </div>
@@ -339,7 +338,10 @@ function FileView({ f }) {
 }
 
 export function HomeworkCard({ h, children, showName }) {
+  const { config } = useApp();
   const ar = hasArabic(h.text);
+  const aiSoon = !showName && !h.ai_comment && h.status === 'pending' && config?.ai_enabled && config?.ai_mode === 'auto_student'
+    && Date.now() - new Date(h.created_at) < 5 * 60e3;
   return (
     <article className="hwcard paper">
       <Tape c={h.status === 'approved' ? 'sage' : h.status === 'revise' ? 'rose' : 'butter'} r={-2} />
@@ -354,6 +356,14 @@ export function HomeworkCard({ h, children, showName }) {
       </header>
       {h.text && <div className={`hw-text ${ar ? 'is-ar' : ''}`} dir="auto">{h.text}</div>}
       {h.files?.length > 0 && <div className="files">{h.files.map((f) => <FileView key={f.id} f={f} />)}</div>}
+      {aiSoon && <p className="small mute ai-wait"><span className="rec-dot" /> ИИ проверяет работу — замечания появятся здесь через минуту</p>}
+      {!showName && h.ai_comment && h.status === 'pending' && (
+        <div className="note note-lilac comment" style={{ '--t': '0.6deg' }}>
+          <Hand className="comment-k">предварительная проверка ИИ</Hand>
+          <p>{h.ai_comment}</p>
+          <small className="mute">Можешь сразу исправить и отправить ещё раз. Оценку поставит преподаватель.</small>
+        </div>
+      )}
       {!showName && h.teacher_comment && (
         <div className="note note-rose comment" style={{ '--t': '-0.8deg' }}>
           <Hand className="comment-k">от преподавателя</Hand>
@@ -404,8 +414,16 @@ function VoiceRecorder({ clips, setClips }) {
 }
 
 export function HomeworkPage() {
-  const { chapters, homework, me, run } = useApp();
+  const { chapters, homework, me, run, config, reload } = useApp();
   const [clips, setClips] = useState([]);
+  const aiNow = config.ai_enabled && config.ai_mode === 'auto_student';
+  // ИИ проверяет в фоне — подтягиваем результат сами, пока ждём (до 5 минут после сдачи)
+  const waiting = aiNow && homework.some((h) => h.status === 'pending' && !h.ai_comment && Date.now() - new Date(h.created_at) < 5 * 60e3);
+  useEffect(() => {
+    if (!waiting) return undefined;
+    const t = setTimeout(() => reload(), 15000);
+    return () => clearTimeout(t);
+  }, [waiting, homework, reload]);
   const open = chapters.filter((c) => c.open);
   const def = nav.hwChapter || open.find((c) => c.num === me.group?.current)?.id || open[open.length - 1]?.id;
   const [sel, setSel] = useState(def);
@@ -418,7 +436,7 @@ export function HomeworkPage() {
     const files = [...f.elements.files.files, ...clips.map((c) => c.file)];
     if (!text && !files.length) return;
     setBusy(true);
-    const ok = await run(() => api.submitHomework(sel, text, files), 'Домашка отправлена преподавателю');
+    const ok = await run(() => api.submitHomework(sel, text, files), aiNow ? 'Отправлено! ИИ проверит работу за минуту, оценку поставит преподаватель' : 'Домашка отправлена преподавателю');
     setBusy(false);
     if (ok) { nav.hwChapter = null; f.reset(); setClips([]); }
   }

@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, pendingInvite } from './api.js';
 import { Ctx } from './ctx.js';
+import { setRecordedAudio } from './utils.js';
 import { Ar, Flower, Hand, Mark, Pin, Sparkle, Tape, useToast } from './ui.jsx';
 import { Courses, Home, HomeworkPage, Program, ChapterPage, Waiting } from './pages/student.jsx';
 import { Catalog, ChaptersAdmin, Groups, Records, Review, Students } from './pages/teacher.jsx';
@@ -19,7 +20,7 @@ function useHash() {
 }
 
 const STUDENT_TABS = [['home', 'Сейчас', 'butter'], ['program', 'Программа', 'sage'], ['hw', 'Домашка', 'rose'], ['games', 'Игры', 'sky'], ['progress', 'Прогресс', 'peach'], ['library', 'Библиотека', 'lilac'], ['pay', 'Оплата', 'sage'], ['courses', 'Курсы школы', 'butter']];
-const WAITING_TABS = [['home', 'Сейчас', 'butter'], ['library', 'Библиотека', 'peach'], ['courses', 'Курсы школы', 'lilac']];
+const WAITING_TABS = [['home', 'Сейчас', 'butter'], ['courses', 'Курсы школы', 'lilac']];
 const TEACHER_TABS = [['review', 'Проверка', 'rose'], ['students', 'Ученицы', 'butter'], ['groups', 'Группы', 'sage'], ['lessons', 'Уроки', 'sky'], ['mypay', 'Моя оплата', 'lilac'], ['chapters', 'Главы', 'peach'], ['records', 'Записи', 'lilac'], ['library', 'Библиотека', 'rose'], ['catalog', 'Курсы', 'butter']];
 const ADMIN_TABS = [TEACHER_TABS[0], TEACHER_TABS[1], ['team', 'Команда', 'lilac'], ['finance', 'Оплата учениц', 'sage'], ['salary', 'Оплата преподавателям', 'peach'], ...TEACHER_TABS.slice(2).filter((t) => !['mypay', 'catalog'].includes(t[0])), ['school', 'Школа', 'butter']];
 
@@ -57,6 +58,7 @@ export default function App() {
         teacher ? api.students() : none, teacher ? api.lessons() : none, m.role === 'admin' ? api.staff() : none, api.stories(),
       ]);
       document.documentElement.dataset.arfont = config.arabic_font || 'scheherazade';
+      setRecordedAudio(chapters);
       setData({ chapters, groups, recordings, homework, courses, config, sections, books, students, lessons, staff, stories });
     } catch (e) { setError(e.message || String(e)); }
   }, [toast]);
@@ -68,8 +70,8 @@ export default function App() {
     catch (e) { toast(`Не получилось: ${e.message || e}`); return false; }
   }, [load, toast]);
 
-  if (error) return <div className="center"><div className="paper pad"><Tape /><h2 className="h2">Не удалось загрузить</h2><p className="mute">{error}</p><button className="btn" onClick={load}>Попробовать ещё раз</button></div></div>;
-  if (me === undefined || (me && !data)) return <div className="center"><Hand className="loading">открываю дневник…</Hand></div>;
+  if (error) return <div className="screen-center"><div className="paper pad"><Tape /><h2 className="h2">Не удалось загрузить</h2><p className="mute">{error}</p><button className="btn" onClick={load}>Попробовать ещё раз</button></div></div>;
+  if (me === undefined || (me && !data)) return <div className="screen-center"><Hand className="loading">открываю дневник…</Hand></div>;
   if (!me) return <>{api.demo && <DemoBar onSwitch={(r) => { api.setRole(r); location.hash = ''; load(); }} />}<Auth onDone={load} />{toastNode}</>;
 
   const admin = me.role === 'admin';
@@ -105,7 +107,7 @@ export default function App() {
           <button className="link" onClick={async () => { await api.logout(); load(); }}>выйти</button>
         </div>
       </header>
-      <nav className="ribbons" aria-label="Разделы">
+      <nav className="ribbons" aria-label="Разделы" style={{ '--n': tabs.length }}>
         {tabs.map(([k, label, c]) => (
           <a key={k} href={`#${k}`} className={`ribbon r-${c} ${active === k ? 'on' : ''}`} aria-current={active === k ? 'page' : undefined}>
             {label}{badge[k] ? <span className="count">{badge[k]}</span> : null}

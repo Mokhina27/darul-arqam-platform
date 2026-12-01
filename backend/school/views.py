@@ -7,7 +7,7 @@ from django.core import signing
 from django.core.exceptions import ValidationError as DjangoValidationError
 from django.db import transaction
 from django.db.models import Count, Q
-from django.http import FileResponse, Http404
+from django.http import Http404
 from django.shortcuts import get_object_or_404
 from django.utils import timezone
 from rest_framework import mixins, status, viewsets
@@ -19,6 +19,7 @@ from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
 
 from . import ai, telegram
+from .files import file_response
 from .learning import touch, week_words
 from .models import (Book, Chapter, Charge, Course, Group, Homework, HomeworkFile, Lesson, LibrarySection, Payment,
                      Profile, Recording, TeacherPayout, new_invite_code)
@@ -133,7 +134,7 @@ def me(request):
 def config(request):
     from .models import SiteSettings
     st = SiteSettings.get()
-    return Response({"contact_url": st.contact_url or settings.SCHOOL_CONTACT_URL, "ai_enabled": bool(settings.ANTHROPIC_API_KEY),
+    return Response({"contact_url": st.contact_url or settings.SCHOOL_CONTACT_URL, "ai_enabled": ai.enabled(), "ai_mode": ai.mode(),
                      "currency": st.currency or settings.SCHOOL_CURRENCY, "school_name": st.school_name,
                      "bot": st.bot_username or settings.TELEGRAM_BOT_USERNAME, "telegram_enabled": bool(settings.TELEGRAM_BOT_TOKEN),
                      "week_words_count": st.week_words_count, "week_words_days": st.week_words_days,
@@ -289,7 +290,7 @@ class ChapterViewSet(viewsets.ModelViewSet):
     permission_classes = [ReadOrTeacher]
 
     def get_queryset(self):
-        qs = Chapter.objects.select_related("course")
+        qs = Chapter.objects.select_related("course").prefetch_related("word_audio")
         if is_teacher(self.request.user):
             return qs
         g = student_group(self.request.user)
@@ -470,6 +471,9 @@ class HomeworkViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.C
             hw = Homework.objects.create(student=request.user, chapter=chapter, text=text[:20000])
             for f in files:
                 HomeworkFile.objects.create(homework=hw, file=f, name=f.name[:255], content_type=f.content_type or "")
+        if ai.mode() in ("auto", "auto_student") and not is_teacher(request.user):
+            hw_id = hw.id
+            transaction.on_commit(lambda: ai.check_in_background(hw_id))
         g = student_group(request.user)
         if g and g.teacher:
             telegram.notify(g.teacher, f"📒 Новая домашка: <b>{display_name(request.user)}</b> ({g.name}), глава {chapter.num}",
@@ -504,8 +508,8 @@ class HomeworkViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.C
     @action(detail=True, methods=["post"], permission_classes=[IsTeacher])
     def ai_check(self, request, pk=None):
         hw = self.get_object()
-        if not settings.ANTHROPIC_API_KEY:
-            raise ValidationError({"detail": "ИИ не подключён: добавьте ANTHROPIC_API_KEY в настройки сервера"})
+        if not ai.enabled():
+            raise ValidationError({"detail": "ИИ не подключён: руководитель добавляет ключ в «Школа → Настройки»"})
         try:
             comment = ai.check_homework(hw)
         except Exception as e:  # noqa: BLE001 — показываем причину преподавателю
@@ -662,17 +666,28 @@ def salary_payout_delete(request, pk):
 
 
 # ---------- Библиотека ----------
+def library_open(user):
+    """Библиотека — для преподавателей и учениц, которые уже в группе."""
+    return is_teacher(user) or bool(student_group(user))
+
+
 class LibrarySectionViewSet(viewsets.ModelViewSet):
     serializer_class = LibrarySectionSerializer
     permission_classes = [ReadOrTeacher]
-    queryset = LibrarySection.objects.all()
+
+    def get_queryset(self):
+        qs = LibrarySection.objects.all()
+        return qs if library_open(self.request.user) else qs.none()
 
 
 class BookViewSet(viewsets.ModelViewSet):
     serializer_class = BookSerializer
     permission_classes = [ReadOrTeacher]
     parser_classes = [MultiPartParser, FormParser, JSONParser]
-    queryset = Book.objects.select_related("section")
+
+    def get_queryset(self):
+        qs = Book.objects.select_related("section")
+        return qs if library_open(self.request.user) else qs.none()
 
     def perform_create(self, serializer):
         f = self.request.FILES.get("file")
@@ -697,10 +712,7 @@ def _signed_file(request, pk, salt):
 def homework_file(request, pk):
     _signed_file(request, pk, FILE_SALT)
     f = get_object_or_404(HomeworkFile, pk=pk)
-    resp = FileResponse(f.file.open("rb"), content_type=f.content_type or "application/octet-stream")
-    resp["Content-Disposition"] = "inline"
-    resp["Cache-Control"] = "private, max-age=3600"
-    return resp
+    return file_response(request, f.file, content_type=f.content_type or "")
 
 
 @api_view(["GET"])
@@ -711,7 +723,4 @@ def book_file(request, pk):
     b = get_object_or_404(Book, pk=pk)
     if not b.file:
         raise Http404
-    resp = FileResponse(b.file.open("rb"), content_type=b.content_type or "application/octet-stream",
-                        filename=b.file_name or None)
-    resp["Cache-Control"] = "private, max-age=3600"
-    return resp
+    return file_response(request, b.file, content_type=b.content_type or "", filename=b.file_name or None)

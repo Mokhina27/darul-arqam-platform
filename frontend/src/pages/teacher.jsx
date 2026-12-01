@@ -4,6 +4,7 @@ import { useApp } from '../ctx.js';
 import { Ar, Empty, Hand, Mark, Section, Sticker, Tape } from '../ui.jsx';
 import { WEEKDAYS, fmt, parseLines, toLines } from '../utils.js';
 import { CourseCards, HomeworkCard } from './student.jsx';
+import { CoursePicker, Hint, LinesField, Tip, resolveCourse } from './editor.jsx';
 
 export const Confirm = ({ onYes, children = 'Удалить', className = 'btn ghost sm' }) => {
   const [sure, setSure] = useState(false);
@@ -12,7 +13,7 @@ export const Confirm = ({ onYes, children = 'Удалить', className = 'btn g
 
 /* ---------- проверка домашки ---------- */
 function ReviewCard({ h }) {
-  const { run, config } = useApp();
+  const { run, config, admin } = useApp();
   const [comment, setComment] = useState(h.teacher_comment || '');
   const [busy, setBusy] = useState('');
   const act = async (key, fn, msg) => { setBusy(key); await run(fn, msg); setBusy(''); };
@@ -24,16 +25,23 @@ function ReviewCard({ h }) {
   }
   return (
     <HomeworkCard h={h} showName>
-      {h.ai_comment && <div className="note note-lilac comment" style={{ '--t': '0.6deg' }}><Hand className="comment-k">проверка ИИ</Hand><p>{h.ai_comment}</p></div>}
+      {h.ai_comment ? (
+        <div className="note note-lilac comment" style={{ '--t': '0.6deg' }}>
+          <Hand className="comment-k">проверка ИИ{config.ai_mode === 'auto_student' ? ' · ученица уже видит' : ''}</Hand><p>{h.ai_comment}</p>
+          {!comment && <button type="button" className="link small" onClick={() => setComment(h.ai_comment)}>взять в мой комментарий</button>}
+        </div>
+      ) : h.status === 'pending' && config.ai_enabled && config.ai_mode !== 'manual' && h.files?.length + (h.text ? 1 : 0) > 0 ? (
+        <p className="small mute">ИИ проверяет работу… обновите страницу через минуту.</p>
+      ) : null}
       <label htmlFor={`c-${h.id}`}>Комментарий для ученицы</label>
       <textarea id={`c-${h.id}`} rows={4} value={comment} onChange={(e) => setComment(e.target.value)} placeholder="Ошибки, замечания или похвала" dir="auto" />
       <div className="row mt">
         <button className="btn" disabled={!!busy} onClick={() => act('ok', () => api.review(h.id, 'approved', comment), 'Принято — ученица увидит комментарий')}>Одобрить</button>
         <button className="btn ghost" disabled={!!busy} onClick={() => (comment.trim() ? act('rev', () => api.review(h.id, 'revise', comment), 'Отправлено на доработку') : run(() => Promise.reject(new Error('напиши, что исправить'))))}>На доработку</button>
-        {config.ai_enabled && <>
-          <button className="btn soft sm" disabled={!!busy} onClick={aiDraft}>{busy === 'ai' ? 'ИИ читает…' : 'Проверить ИИ'}</button>
+        {config.ai_enabled ? <>
+          <button className="btn soft sm" disabled={!!busy} onClick={aiDraft}>{busy === 'ai' ? 'ИИ читает…' : h.ai_comment ? 'Проверить ИИ ещё раз' : 'Проверить ИИ'}</button>
           <button className="btn rose sm" disabled={!!busy} onClick={() => act('aiok', () => api.aiCheck(h.id, true), 'ИИ проверил и одобрил')}>{busy === 'aiok' ? 'ИИ читает…' : 'Я занята — ИИ проверит и одобрит'}</button>
-        </>}
+        </> : <small className="tip">ИИ-проверка не подключена{admin ? <> — <a href="#school" className="link">Школа → Настройки</a></> : ' — её включает руководитель'}.</small>}
       </div>
     </HomeworkCard>
   );
@@ -105,9 +113,9 @@ function AddStudent({ onClose }) {
     const d = Object.fromEntries(new FormData(e.target));
     const body = { full_name: d.full_name.trim(), login: d.login.trim(), phone: d.phone.trim(), password: d.password };
     if (mode === 'group') body.group = +d.group;
-    else Object.assign(body, { new_individual: true, course: +d.course, schedule: (d.schedule || '').trim(), package_size: +d.package_size, remind_after: +d.remind_after, teacher: d.teacher ? +d.teacher : undefined,
+    else Object.assign(body, { new_individual: true, schedule: (d.schedule || '').trim(), package_size: +d.package_size, remind_after: +d.remind_after, teacher: d.teacher ? +d.teacher : undefined,
       price: d.price ? +d.price : undefined, teacher_rate: d.teacher_rate ? +d.teacher_rate : undefined, teacher_rate_type: d.teacher_rate_type });
-    if (await run(() => api.addStudent(body), 'Ученица добавлена')) setCreated({ name: body.full_name, login: body.login, password: body.password });
+    if (await run(async () => { if (mode !== 'group') body.course = await resolveCourse(d, courses); await api.addStudent(body); }, 'Ученица добавлена')) setCreated({ name: body.full_name, login: body.login, password: body.password });
   }
   if (created) {
     const text = `Ассаламу Алайкум, ${created.name}! Ваш кабинет Darul Arqam: ${location.origin}${location.pathname}\nЛогин: ${created.login}\nПароль: ${created.password}`;
@@ -124,6 +132,10 @@ function AddStudent({ onClose }) {
     <form className="paper pad" onSubmit={submit}>
       <Tape c="butter" r={-2} />
       <h2 className="h2">Новая ученица</h2>
+      <Hint title="Когда добавлять ученицу вручную">
+        <p>Обычно ученицы регистрируются сами по <b>ссылке-приглашению</b> группы (вкладка «Группы») — вручную ничего делать не нужно.</p>
+        <p>Вручную удобно для <b>индивидуальных</b> занятий или если ученице сложно зарегистрироваться: придумайте логин (почта или телефон), пароль создастся сам — после добавления скопируйте готовое сообщение и отправьте ей.</p>
+      </Hint>
       <div className="seg mb">
         <button type="button" className={mode === 'individual' ? 'on' : ''} onClick={() => setMode('individual')}>Индивидуально</button>
         <button type="button" className={mode === 'group' ? 'on' : ''} onClick={() => setMode('group')} disabled={!groups.length}>В существующую группу</button>
@@ -137,8 +149,10 @@ function AddStudent({ onClose }) {
       {mode === 'group' ? (
         <><label htmlFor="s-g">Группа</label><select id="s-g" name="group">{groups.map((g) => <option key={g.id} value={g.id}>{g.name}</option>)}</select></>
       ) : (
+        <>
+        <label htmlFor="s-c">Курс</label>
+        <CoursePicker id="s-c" />
         <div className="grid2">
-          <div><label htmlFor="s-c">Курс</label><select id="s-c" name="course">{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></div>
           <div><label htmlFor="s-sch">Время занятий</label><input id="s-sch" name="schedule" placeholder="Вт, Чт · 18:00" /></div>
           {admin && <div><label htmlFor="s-pr">Цена в месяц</label><input id="s-pr" name="price" type="number" min="0" step="100" defaultValue={6000} /></div>}
           {admin && <div><label htmlFor="s-rt">Оплата преподавателю</label><div className="row nowrap"><input id="s-rt" name="teacher_rate" type="number" min="0" step="100" defaultValue={0} /><select name="teacher_rate_type" className="auto" aria-label="Как считать"><option value="lesson">за урок</option><option value="month">в месяц</option></select></div></div>}
@@ -146,6 +160,7 @@ function AddStudent({ onClose }) {
           <div><label htmlFor="s-ps">Уроков в абонементе</label><input id="s-ps" name="package_size" type="number" min="1" defaultValue={8} /></div>
           <div><label htmlFor="s-ra">Напомнить об оплате после урока</label><input id="s-ra" name="remind_after" type="number" min="1" defaultValue={6} /></div>
         </div>
+        </>
       )}
       <div className="row mt"><button className="btn">Добавить ученицу</button><button type="button" className="btn ghost" onClick={onClose}>Отмена</button></div>
     </form>
@@ -286,11 +301,19 @@ export function Groups() {
       <div className="cards2">{groups.map((g, i) => <GroupCard key={g.id} g={g} i={i} />)}</div>
       {!groups.length && <Empty>создайте первую группу</Empty>}
       <Section title="Новая группа">
+        <Hint title="Как создать группу и пригласить учениц">
+          <ol>
+            <li>Выберите «Группа» или «Индивидуально», впишите название и время занятий.</li>
+            <li>Выберите курс — из этого учебника ученицы будут видеть главы. Нет нужного — «+ свой вариант».</li>
+            <li><b>Абонемент</b> — сколько уроков оплачивается за раз; <b>напомнить об оплате</b> — после какого урока ученица увидит напоминание.</li>
+            <li>После создания нажмите «Скопировать ссылку» в карточке группы и отправьте в чат группы. Ученица откроет её, зарегистрируется и сразу окажется в группе.</li>
+          </ol>
+        </Hint>
         <form className="paper pad form-narrow" onSubmit={(e) => {
           e.preventDefault(); const d = Object.fromEntries(new FormData(e.target));
-          const body = { name: d.name.trim(), kind, course: +d.course, schedule: d.schedule.trim(), current: 1, unlocked: 1, package_size: +d.package_size, remind_after: +d.remind_after };
+          const body = { name: d.name.trim(), kind, schedule: d.schedule.trim(), current: 1, unlocked: 1, package_size: +d.package_size, remind_after: +d.remind_after };
           if (admin) Object.assign(body, { teacher: d.teacher ? +d.teacher : undefined, price: +d.price || 0, teacher_rate: +d.teacher_rate || 0, teacher_rate_type: d.teacher_rate_type });
-          run(() => api.saveGroup(body), 'Группа создана — скопируйте ссылку-приглашение'); e.target.reset();
+          run(async () => { body.course = await resolveCourse(d, courses); await api.saveGroup(body); }, 'Группа создана — скопируйте ссылку-приглашение'); e.target.reset();
         }}>
           <div className="seg mb">
             <button type="button" className={kind === 'group' ? 'on' : ''} onClick={() => setKind('group')}>Группа</button>
@@ -298,8 +321,8 @@ export function Groups() {
           </div>
           <label htmlFor="g-name">Название</label><input id="g-name" name="name" required placeholder={kind === 'group' ? 'Группа «Нур» — утро' : 'Индивидуально — имя ученицы'} />
           <label htmlFor="g-sch">Время занятий</label><input id="g-sch" name="schedule" placeholder="Пн, Ср, Пт · 9:00" />
-          <label htmlFor="g-course">Курс</label>
-          <select id="g-course" name="course" required>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select>
+          <label htmlFor="g-course">Курс (учебник группы)</label>
+          <CoursePicker id="g-course" />
           {admin && <div className="grid2">
             <div><label htmlFor="g-pr">Цена для ученицы в месяц</label><input id="g-pr" name="price" type="number" min="0" step="100" defaultValue={kind === 'group' ? 3000 : 6000} key={kind + 'pr'} /></div>
             <div><label htmlFor="g-rt">Оплата преподавателю</label><div className="row nowrap"><input id="g-rt" name="teacher_rate" type="number" min="0" step="100" defaultValue={0} /><select name="teacher_rate_type" className="auto" aria-label="Как считать"><option value="lesson">за урок</option><option value="month">в месяц</option></select></div></div>
@@ -323,42 +346,70 @@ export function ChaptersAdmin() {
   const blank = { course: courses[0]?.id, num: Math.max(0, ...chapters.map((c) => c.num)) + 1, title: '', words: [], extra: [], phrases: [], dialogue: [], homework: '' };
   const cur = edit === 'new' ? blank : chapters.find((c) => c.id === edit);
 
-  async function save(e) {
+  async function save(e, stay) {
     e.preventDefault();
-    const d = Object.fromEntries(new FormData(e.target));
-    const ch = { course: +d.course, num: +d.num, title: d.title.trim(), words: parseLines(d.words), extra: parseLines(d.extra), phrases: parseLines(d.phrases), dialogue: parseLines(d.dialogue), homework: d.homework.trim() };
-    if (cur.id) ch.id = cur.id;
-    if (await run(() => api.saveChapter(ch), 'Глава сохранена')) setEdit(null);
+    const form = e.target.closest('form');
+    if (stay && !form.reportValidity()) return;
+    const d = Object.fromEntries(new FormData(form));
+    let saved = null;
+    const ok = await run(async () => {
+      const ch = { course: await resolveCourse(d, courses), num: +d.num, title: d.title.trim(), words: parseLines(d.words), extra: parseLines(d.extra), phrases: parseLines(d.phrases), dialogue: parseLines(d.dialogue), homework: d.homework.trim() };
+      if (cur.id) ch.id = cur.id;
+      saved = await api.saveChapter(ch);
+    }, stay ? 'Глава сохранена — теперь можно записать голос для слов' : 'Глава сохранена');
+    if (ok) setEdit(stay && saved?.id ? saved.id : null);
   }
   return (
     <div className="page">
       <h1 className="h1">Главы и <Mark c="peach">материалы</Mark></h1>
       <p className="lead">Слова, фразы и диалог — по одной строке: <Ar className="inl-ar">كِتَابٌ</Ar> — книга</p>
+      <Hint title="Как добавить новую главу — 4 шага">
+        <ol>
+          <li><b>Курс</b> — нажмите на нужный или «+ свой вариант» и впишите название (например, «Байна ядайк, часть 2»). Новый курс создастся сам.</li>
+          <li><b>Номер и название</b> — номер определяет порядок: главы открываются ученицам по номерам кнопкой «Открыть следующую главу» в «Группах».</li>
+          <li><b>Слова, фразы, диалог</b> — каждая строка: арабское <b>—</b> перевод. Можно вставить списком из Word, Google Docs или Telegram. Под полем сразу видно, как строки поняла платформа, а ошибки подсвечены.</li>
+          <li><b>Сохраните</b> — и откройте «предпросмотр» под словами: у каждого слова появятся кнопки ▶ послушать, 🎙 записать свой голос, ⬆ загрузить файл.</li>
+        </ol>
+        <p>Из этих же слов сами собираются игры: карточки, тест, пары, пазл из букв; из фраз и диалога — «Собери фразу».</p>
+      </Hint>
       {cur ? (
         <form className="paper pad" onSubmit={save} key={edit}>
           <Tape c="butter" r={-2} />
           <h2 className="h2">{cur.id ? `Глава ${cur.num}: редактирование` : 'Новая глава'}</h2>
-          <div className="grid3">
-            <div><label htmlFor="c-course">Курс</label><select id="c-course" name="course" defaultValue={cur.course}>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></div>
+          <label htmlFor="c-course">Курс (учебник)</label>
+          <CoursePicker id="c-course" defaultValue={cur.course} />
+          <div className="grid2">
             <div><label htmlFor="c-num">Номер</label><input id="c-num" name="num" type="number" min="1" required defaultValue={cur.num} /></div>
-            <div><label htmlFor="c-title">Название</label><input id="c-title" name="title" required defaultValue={cur.title} /></div>
+            <div><label htmlFor="c-title">Название</label><input id="c-title" name="title" required defaultValue={cur.title} placeholder="Например: Моя семья" /></div>
           </div>
           <div className="grid2">
-            <div><label htmlFor="c-w">Новые слова</label><textarea id="c-w" name="words" dir="auto" rows={8} defaultValue={toLines(cur.words)} /></div>
-            <div><label htmlFor="c-x">Можно использовать</label><textarea id="c-x" name="extra" dir="auto" rows={8} defaultValue={toLines(cur.extra)} /></div>
+            <LinesField id="c-w" name="words" label="Новые слова" rows={8} defaultValue={cur.words} chapter={cur}
+              tip="Главные слова урока: карточки на странице главы и все игры." example={'كِتَابٌ — книга\nقَلَمٌ — ручка\nبَيْتٌ — дом'} />
+            <LinesField id="c-x" name="extra" label="Можно использовать" rows={8} defaultValue={cur.extra} chapter={cur}
+              tip="Дополнительные слова: показываются отдельным списком и тоже попадают в игры." example={'جَمِيلٌ — красивый\nكَبِيرٌ — большой'} />
           </div>
-          <label htmlFor="c-p">Фразы (для игры «Собери фразу»)</label><textarea id="c-p" name="phrases" dir="auto" rows={5} defaultValue={toLines(cur.phrases)} />
-          <label htmlFor="c-d">Диалог: реплика — перевод</label><textarea id="c-d" name="dialogue" dir="auto" rows={7} defaultValue={toLines(cur.dialogue)} />
-          <label htmlFor="c-h">Домашнее задание</label><textarea id="c-h" name="homework" rows={3} defaultValue={cur.homework} />
+          <LinesField id="c-p" name="phrases" label="Фразы" rows={5} defaultValue={cur.phrases} chapter={cur}
+            tip="Для игры «Собери фразу» — в каждой фразе от 2 слов." example={'هٰذَا كِتَابٌ — Это книга\nأَيْنَ الْقَلَمُ؟ — Где ручка?'} />
+          <LinesField id="c-d" name="dialogue" label="Диалог: реплика — перевод" rows={7} defaultValue={cur.dialogue} chapter={cur}
+            tip="Реплики по очереди: 1-я строка — А, 2-я — Б, 3-я — снова А. Ученица может скрыть перевод и проверить себя." example={'مَا اسْمُكِ؟ — Как тебя зовут?\nاِسْمِي مَرْيَمُ — Меня зовут Марьям'} />
+          <label htmlFor="c-h">Домашнее задание</label>
+          <Tip>Что сделать и как сдать: текстом, фото тетради или голосовым — ученица увидит это в главе и во вкладке «Домашка».</Tip>
+          <textarea id="c-h" name="homework" rows={3} defaultValue={cur.homework} placeholder="Например: выучить 10 слов, прочитать диалог вслух и записать голосовое" />
+          <Hint title="Как добавить звук к словам">
+            <p><b>Сразу, без загрузки:</b> у каждого слова кнопка 🔊 — читает голос браузера. На iPhone и Mac он обычно хороший, на некоторых Android — может отсутствовать.</p>
+            <p><b>Своим голосом по словам (лучше всего):</b> сохраните главу, откройте «предпросмотр» под словами и нажмите 🎙 у слова — скажите слово и нажмите «стоп» (до 10 секунд). Или ⬆ — загрузить готовый файл mp3/m4a. Ученицы и в главе, и в играх услышат именно вашу запись.</p>
+            <p><b>Одна общая запись на всю главу:</b> файл ниже — ученица послушает все слова подряд.</p>
+          </Hint>
           {cur.id ? (
             <div className="audio-up">
-              <span className="lbl">Озвучка слов главы (ваш голос, mp3/m4a)</span>
+              <span className="lbl">Общая аудиозапись главы (по желанию, mp3/m4a)</span>
               {cur.audio_url && <div className="row"><audio controls src={cur.audio_url} preload="none" /><Confirm onYes={() => run(() => api.deleteChapterAudio(cur.id), 'Озвучка удалена')}>Удалить</Confirm></div>}
               <input type="file" accept="audio/*" aria-label="Загрузить озвучку" onChange={(e) => { const f = e.target.files[0]; if (f) run(() => api.uploadChapterAudio(cur.id, f), 'Озвучка загружена'); }} />
             </div>
-          ) : <p className="small mute">Озвучку можно будет загрузить после сохранения главы.</p>}
+          ) : <p className="small mute">Общую запись и голос по словам можно добавить после сохранения главы.</p>}
           <div className="row mt">
             <button className="btn">Сохранить главу</button>
+            {!cur.id && <button type="button" className="btn soft" onClick={(e) => save(e, true)}>Сохранить и записать голос</button>}
             <button type="button" className="btn ghost" onClick={() => setEdit(null)}>Отмена</button>
             {cur.id && <Confirm onYes={async () => { if (await run(() => api.deleteChapter(cur.id), 'Глава удалена')) setEdit(null); }}>Удалить главу</Confirm>}
           </div>
@@ -395,6 +446,14 @@ export function Records() {
     <div className="page">
       <h1 className="h1">Записи <Mark c="sky">уроков</Mark></h1>
       <p className="lead">Ссылка на запись — YouTube «доступ по ссылке», Google Диск или Telegram. Ученицы увидят её в своей главе.</p>
+      <Hint title="Как правильно добавить запись урока">
+        <ol>
+          <li><b>YouTube:</b> при загрузке выберите «Доступ по ссылке» (не «Открытый»), затем «Поделиться» → «Копировать».</li>
+          <li><b>Google Диск:</b> правой кнопкой по файлу → «Открыть доступ» → «Все, у кого есть ссылка» → «Копировать ссылку».</li>
+          <li><b>Telegram:</b> в закрытом канале нажмите на видео → «Копировать ссылку».</li>
+          <li>Выберите группу и номер главы — запись появится у учениц этой группы на странице главы.</li>
+        </ol>
+      </Hint>
       <form className="paper pad" onSubmit={(e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)); run(() => api.addRecording({ group: +d.group, chapter_num: +d.chapter_num, title: d.title.trim(), url: d.url.trim() }), 'Запись добавлена'); e.target.reset(); }}>
         <Tape c="sky" r={2} />
         <div className="grid3">
@@ -435,10 +494,15 @@ export function Catalog({ embedded }) {
     <div className={embedded ? '' : 'page'}>
       {!embedded && <h1 className="h1">Курсы <Mark c="lilac">школы</Mark></h1>}
       <p className="lead">Курсы — это и учебники для групп, и витрина во вкладке «Курсы школы» у учениц.</p>
+      <Hint title="Что такое курс и где он виден">
+        <p>Курс — это учебник: к нему привязаны главы и группы (например, «Байна ядайк, часть 1» и «…часть 2» — два разных курса со своими главами).</p>
+        <p>Галочка «Показывать ученицам» выводит курс с описанием во вкладку «Курсы школы» — там ученицы могут оставить заявку. Без галочки курс работает только как учебник для групп.</p>
+        <p>Переименовать курс можно кнопкой «Изменить» — главы и группы останутся на месте.</p>
+      </Hint>
       {cur ? (
         <form className="paper pad form-narrow" onSubmit={save} key={edit}>
           <Tape c="lilac" r={-3} />
-          <label htmlFor="k-t">Название</label><input id="k-t" name="title" required defaultValue={cur.title} />
+          <label htmlFor="k-t">Название</label><input id="k-t" name="title" required defaultValue={cur.title} placeholder="Арабский язык: Байна ядайк, часть 1" />
           <label htmlFor="k-l">Уровень</label><input id="k-l" name="level" defaultValue={cur.level} placeholder="Начальный / Средний / Любой" />
           <label htmlFor="k-d">Описание</label><textarea id="k-d" name="description" rows={3} defaultValue={cur.description} />
           <label htmlFor="k-s">Порядок</label><input id="k-s" name="sort" type="number" defaultValue={cur.sort} />

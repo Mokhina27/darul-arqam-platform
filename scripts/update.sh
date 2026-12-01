@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 echo "1/4  Бэкап перед обновлением…"; bash scripts/backup.sh
-echo "2/4  Забираю новую версию из GitHub…"; git pull --ff-only
+echo "2/4  Забираю новую версию из GitHub…"; git fetch && git reset --hard @{u}
 echo "3/4  Пересобираю и перезапускаю…"; docker compose up -d --build
 echo "4/4  Проверяю…"
 for i in $(seq 1 40); do

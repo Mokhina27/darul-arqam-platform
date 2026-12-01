@@ -89,10 +89,11 @@ class ChapterSerializer(serializers.ModelSerializer):
     course_title = serializers.CharField(source="course.title", read_only=True)
     open = serializers.SerializerMethodField()
     audio_url = serializers.SerializerMethodField()
+    word_audio = serializers.SerializerMethodField()
 
     class Meta:
         model = Chapter
-        fields = ["id", "course", "course_title", "num", "title", "open", "audio_url", *CONTENT_FIELDS]
+        fields = ["id", "course", "course_title", "num", "title", "open", "audio_url", "word_audio", *CONTENT_FIELDS]
 
     def get_audio_url(self, obj):
         if not obj.audio:
@@ -100,13 +101,17 @@ class ChapterSerializer(serializers.ModelSerializer):
         from .views_extra import signed
         return signed("chapters/audio", obj.id)
 
+    def get_word_audio(self, obj):
+        from .views_extra import signed
+        return {wa.ar: signed("words/audio", wa.id) for wa in obj.word_audio.all()}
+
     def get_open(self, obj):
         return can_open_chapter(self.context["request"].user, obj)
 
     def to_representation(self, obj):
         data = super().to_representation(obj)
         if not data["open"]:  # закрытые главы — только номер и название
-            for f in (*CONTENT_FIELDS, "audio_url"):
+            for f in (*CONTENT_FIELDS, "audio_url", "word_audio"):
                 data.pop(f, None)
         return data
 
@@ -207,6 +212,17 @@ class HomeworkSerializer(serializers.ModelSerializer):
 
     def get_student_name(self, obj):
         return display_name(obj.student)
+
+    def to_representation(self, obj):
+        data = super().to_representation(obj)
+        req = self.context.get("request")
+        if req and not is_teacher(req.user):  # черновик ИИ ученица видит, только если так настроено
+            if "_ai_student" not in self.context:
+                from . import ai
+                self.context["_ai_student"] = ai.mode() == "auto_student"
+            if not self.context["_ai_student"]:
+                data["ai_comment"] = ""
+        return data
 
     def _group(self, obj):
         p = getattr(obj.student, "profile", None)

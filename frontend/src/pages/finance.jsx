@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { api } from '../api.js';
 import { useApp } from '../ctx.js';
+import { CoursePicker, resolveCourse } from './editor.jsx';
 import { Empty, Hand, Mark, Pin, Section, Sticker, Tape } from '../ui.jsx';
 import { Confirm } from './teacher.jsx';
 
@@ -131,10 +132,10 @@ function NewGroupForm({ teacherId, onDone }) {
   async function submit(e) {
     e.preventDefault();
     const d = Object.fromEntries(new FormData(e.target));
-    const body = { name: d.name.trim(), kind, course: +d.course, schedule: d.schedule.trim(), price: +d.price || 0, teacher_rate: +d.teacher_rate || 0,
+    const body = { name: d.name.trim(), kind, schedule: d.schedule.trim(), price: +d.price || 0, teacher_rate: +d.teacher_rate || 0,
       teacher_rate_type: d.teacher_rate_type, current: 1, unlocked: 1, package_size: kind === 'group' ? 12 : 8, remind_after: kind === 'group' ? 8 : 6 };
     if (teacherId) body.teacher = teacherId;
-    if (await run(() => api.saveGroup(body), 'Группа добавлена — ссылка-приглашение во вкладке «Группы»')) onDone();
+    if (await run(async () => { body.course = await resolveCourse(d, courses); await api.saveGroup(body); }, 'Группа добавлена — ссылка-приглашение во вкладке «Группы»')) onDone();
   }
   return (
     <form className="paper pad" onSubmit={submit}>
@@ -144,10 +145,11 @@ function NewGroupForm({ teacherId, onDone }) {
         <button type="button" className={kind === 'group' ? 'on' : ''} onClick={() => setKind('group')}>Группа</button>
         <button type="button" className={kind === 'individual' ? 'on' : ''} onClick={() => setKind('individual')}>Индивидуально</button>
       </div>
+      <label htmlFor="ng-c">Курс</label>
+      <CoursePicker id="ng-c" />
       <div className="grid2">
         <div><label htmlFor="ng-n">Название</label><input id="ng-n" name="name" required placeholder={kind === 'group' ? 'Группа «Нур» — утро' : 'Индивидуально — имя'} /></div>
         <div><label htmlFor="ng-s">Время занятий</label><input id="ng-s" name="schedule" placeholder="Пн, Ср, Пт · 9:00" /></div>
-        <div><label htmlFor="ng-c">Курс</label><select id="ng-c" name="course">{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></div>
         <div><label htmlFor="ng-p">Цена для ученицы в месяц</label><input id="ng-p" name="price" type="number" min="0" step="100" defaultValue={kind === 'group' ? 3000 : 6000} key={kind} /></div>
         <div><label htmlFor="ng-r">Оплата преподавателю</label><input id="ng-r" name="teacher_rate" type="number" min="0" step="100" defaultValue={0} /></div>
         <div><label htmlFor="ng-rt">Как считать</label><select id="ng-rt" name="teacher_rate_type"><option value="lesson">за каждый урок</option><option value="month">фиксированно в месяц</option></select></div>
