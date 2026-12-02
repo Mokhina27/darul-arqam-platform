@@ -135,10 +135,17 @@ def check_homework(hw):
         # аудио и видео ИИ не слушает — их проверяет преподаватель
 
     ch = hw.chapter
+    task = (ch.homework if ch else "") or ""
+    group = getattr(getattr(hw.student, "profile", None), "group", None)
+    if ch and group and group.course_id == ch.course_id:
+        extra = list(group.tasks.filter(chapter_num=ch.num))
+        if any(t.replace for t in extra):
+            task = ""
+        task = "\n".join([x for x in [task, *[t.text for t in extra]] if x])
     words = "\n".join(f"{w.get('ar', '')} — {w.get('ru', '')}" for w in ((ch.words + ch.extra) if ch else []))
     content.append({"type": "text", "text": PROMPT.format(
         chapter=f"{ch.num}. {ch.title}" if ch else "—",
-        task=(ch.homework if ch else "") or "—",
+        task=task or "—",
         words=words or "—",
         answer=hw.text or "(ответ только в файлах выше)",
     )})

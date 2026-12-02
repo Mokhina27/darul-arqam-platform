@@ -21,11 +21,12 @@ from rest_framework.response import Response
 from . import ai, telegram
 from .files import file_response
 from .learning import touch, week_words
-from .models import (Book, Chapter, Charge, Course, Group, Homework, HomeworkFile, Lesson, LibrarySection, Payment,
+from .models import (Book, Chapter, Charge, Course, Group, GroupTask, Homework, HomeworkFile, Lesson, LibrarySection, Payment,
                      Profile, Recording, TeacherPayout, new_invite_code)
 from .permissions import (IsAdmin, IsTeacher, ReadOrTeacher, can_open_chapter, is_admin, is_teacher, role_of,
                           student_group, teacher_groups)
 from .serializers import (BOOK_SALT, FILE_SALT, BookSerializer, ChapterSerializer, CourseSerializer, GroupSerializer,
+                          GroupTaskSerializer,
                           HomeworkSerializer, LessonSerializer, LibrarySectionSerializer, RecordingSerializer,
                           StaffSerializer, StudentSerializer, display_name)
 from .services import (apply_new_price, charge_data, ensure_charges, mark_lesson, month_start, next_month,
@@ -426,6 +427,43 @@ class RecordingViewSet(viewsets.ModelViewSet):
         members = User.objects.filter(profile__group=rec.group, profile__role=Profile.STUDENT)
         telegram.notify_many(members, f"🎬 Новая запись урока: <b>{rec.title or f'глава {rec.chapter_num}'}</b>",
                              telegram.site_button("Смотреть", "home"))
+
+
+class GroupTaskViewSet(viewsets.ModelViewSet):
+    """Задания группе: преподаватель — своим группам, руководитель — любым."""
+    serializer_class = GroupTaskSerializer
+    permission_classes = [ReadOrTeacher]
+
+    def get_queryset(self):
+        qs = GroupTask.objects.select_related("group", "author__profile")
+        user = self.request.user
+        if is_teacher(user):
+            return qs if is_admin(user) else qs.filter(group__teacher=user)
+        g = student_group(user)
+        return qs.filter(group=g, chapter_num__lte=g.unlocked) if g else qs.none()
+
+    def _check(self, group):
+        if not teacher_groups(self.request.user).filter(pk=group.pk).exists():
+            raise PermissionDenied("Это не ваша группа")
+
+    def perform_create(self, serializer):
+        self._check(serializer.validated_data["group"])
+        task = serializer.save(author=self.request.user)
+        if task.chapter_num <= task.group.unlocked:
+            members = User.objects.filter(profile__group=task.group, profile__role=Profile.STUDENT)
+            kind = "Новое задание" if task.replace else "Дополнительное задание"
+            telegram.notify_many(members, f"📝 {kind} к главе {task.chapter_num}:\n{task.text[:300]}",
+                                 telegram.site_button("Открыть", "hw"))
+
+    def perform_update(self, serializer):
+        self._check(serializer.instance.group)
+        if "group" in serializer.validated_data:
+            self._check(serializer.validated_data["group"])
+        serializer.save()
+
+    def perform_destroy(self, instance):
+        self._check(instance.group)
+        instance.delete()
 
 
 # ---------- Домашка ----------

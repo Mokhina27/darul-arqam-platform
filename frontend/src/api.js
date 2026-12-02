@@ -34,7 +34,7 @@ function createRealApi() {
     save: (obj) => (obj[key] ? req('PATCH', `${name}/${obj[key]}/`, obj) : req('POST', `${name}/`, obj)),
     remove: (id) => req('DELETE', `${name}/${id}/`),
   });
-  const chapters = crud('chapters'), groups = crud('groups'), recordings = crud('recordings'), courses = crud('courses');
+  const chapters = crud('chapters'), groups = crud('groups'), recordings = crud('recordings'), courses = crud('courses'), tasks = crud('tasks');
   const sections = crud('library/sections');
   const g = (id, act, body) => req('POST', `groups/${id}/${act}/`, body || {});
   return {
@@ -59,6 +59,7 @@ function createRealApi() {
     staff: () => req('GET', 'staff/'), addStaff: (d) => req('POST', 'staff/', d),
     updateStaff: (id, patch) => req('PATCH', `staff/${id}/`, patch), deleteStaff: (id) => req('DELETE', `staff/${id}/`),
     recordings: recordings.list, addRecording: recordings.save, deleteRecording: recordings.remove,
+    tasks: tasks.list, saveTask: tasks.save, deleteTask: tasks.remove,
     homework: () => req('GET', 'homework/'),
     submitHomework(chapter, text, files) {
       const fd = new FormData();

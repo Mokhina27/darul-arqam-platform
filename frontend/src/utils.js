@@ -114,3 +114,14 @@ export function nextLesson(days, time) {
   }
   return null;
 }
+
+export const fmtDay = (d) => (d ? new Date(`${d}T12:00:00`).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long' }) : '');
+
+// задание к главе: задание из учебника + задания преподавателя группе (дополнительные или «вместо»)
+export function chapterTasks(ch, tasks) {
+  const mine = (tasks || []).filter((t) => t.chapter_num === ch?.num);
+  const replace = mine.filter((t) => t.replace);
+  const main = replace.length ? null : (ch?.homework || '');
+  const list = [...replace, ...mine.filter((t) => !t.replace)];
+  return { main, list, any: !!(main || list.length) };
+}

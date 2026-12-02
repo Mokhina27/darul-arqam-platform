@@ -14,6 +14,8 @@ const GAMES = [
   ['order', 'Собери фразу', 'слова по порядку', 'sky'],
   ['letters', 'Пазл из букв', 'собери слово', 'lilac'],
 ];
+const SRC_KEY = 'darul_games_words';
+const WORD_SRC = [['main', 'Слова главы'], ['all', '+\u00a0бонусные'], ['extra', 'Только бонусные']];
 const HOWTO = {
   review: 'Платформа сама подбирает слова, которые ты давно не повторяла или в которых ошибалась. Выбери правильный перевод — трудные слова вернутся снова через пару дней.',
   cards: 'Посмотри на слово и вспомни перевод. Нажми на карточку — она перевернётся и прозвучит, 🔊 — послушать ещё раз. «Знаю» — дальше, «Ещё повторю» — карточка вернётся в конце.',
@@ -29,12 +31,22 @@ export function Games() {
   const [chId, setChId] = useState('');
   const [game, setGame] = useState(() => { const r = nav.review; nav.review = false; return r ? 'review' : 'cards'; });
   const [round, setRound] = useState(0);
+  const [src, setSrcState] = useState(() => { try { return localStorage.getItem(SRC_KEY) || 'main'; } catch { return 'main'; } });
+  const setSrc = (v) => { setSrcState(v); try { localStorage.setItem(SRC_KEY, v); } catch { /* ignore */ } };
+  const chs = chId ? open.filter((c) => String(c.id) === chId) : open;
+  const bonusCount = chs.reduce((n, c) => n + (c.extra?.length || 0), 0);
+  const mode = bonusCount ? src : 'main';
   const pool = useMemo(() => {
-    const chs = chId ? open.filter((c) => String(c.id) === chId) : open;
     const words = [], phrases = [];
-    chs.forEach((c) => { words.push(...(c.words || []), ...(c.extra || [])); phrases.push(...(c.phrases || []), ...(c.dialogue || [])); });
-    return { words: words.filter((w) => w.ar && w.ru), phrases: phrases.filter((p) => p.ar && p.ar.trim().split(/\s+/).length > 1) };
-  }, [chId, chapters]); // eslint-disable-line react-hooks/exhaustive-deps
+    chs.forEach((c) => {
+      if (mode !== 'extra') words.push(...(c.words || []));
+      if (mode !== 'main') words.push(...(c.extra || []));
+      phrases.push(...(c.phrases || []), ...(c.dialogue || []));
+    });
+    const seen = new Set();
+    const uniq = words.filter((w) => w.ar && w.ru && !seen.has(w.ar) && seen.add(w.ar));
+    return { words: uniq, phrases: phrases.filter((p) => p.ar && p.ar.trim().split(/\s+/).length > 1) };
+  }, [chId, chapters, mode]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const restart = () => setRound((r) => r + 1);
   const G = { review: Review, cards: Cards, pairs: Pairs, quiz: Quiz, order: Order, letters: Letters }[game];
@@ -51,6 +63,16 @@ export function Games() {
         </select>
         {!teacher && <a href="#progress" className="link">мой прогресс →</a>}
       </div>
+      <div className="row mb words-src">
+        <span className="inline">Какие слова:</span>
+        <div className="seg" role="radiogroup" aria-label="Какие слова">
+          {WORD_SRC.map(([k, l]) => (
+            <button key={k} type="button" role="radio" aria-checked={mode === k} className={mode === k ? 'on' : ''}
+              disabled={k !== 'main' && !bonusCount} onClick={() => { setSrc(k); restart(); }}>{l}</button>
+          ))}
+        </div>
+        <Hand className="mute">{bonusCount ? `слов в игре: ${pool.words.length}` : 'в этих главах нет бонусных слов'}</Hand>
+      </div>
       <div className="gamepick">
         {GAMES.map(([k, t, d, c], i) => (
           <button key={k} className={`gcard-pick c-${c} ${game === k ? 'on' : ''}`} style={{ '--t': `${tilt(i) * 0.6}deg` }} onClick={() => { setGame(k); restart(); }}>
@@ -62,7 +84,7 @@ export function Games() {
         <Hint title="Откуда берутся слова в играх">
           <p>Игры собираются сами из открытых глав — ничего отдельно добавлять не нужно.</p>
           <ul>
-            <li><b>Карточки, тест, пары, повторение</b> — из «Новых слов» и «Можно использовать».</li>
+            <li><b>Карточки, тест, пары, повторение</b> — из «Новых слов»; кнопками «+ бонусные» и «Только бонусные» ученица добавляет слова из «Можно использовать».</li>
             <li><b>Собери фразу</b> — из «Фраз» и диалога (строки, где больше одного слова).</li>
             <li><b>Пазл из букв</b> — из слов без пробелов длиннее двух букв.</li>
             <li><b>Звук</b> — ваша запись слова (🎙 в редакторе главы), а если её нет — голос браузера.</li>
@@ -72,7 +94,7 @@ export function Games() {
       <p className="howto"><b>Как играть:</b> {HOWTO[game]}</p>
       <div className="stage paper">
         <Tape c="butter" r={-2} style={{ left: '30%' }} /><Tape c="rose" r={3} style={{ left: '72%' }} />
-        <G key={`${game}-${chId}-${round}`} pool={pool} restart={restart} save={save} />
+        <G key={`${game}-${chId}-${mode}-${round}`} pool={pool} restart={restart} save={save} />
       </div>
     </div>
   );

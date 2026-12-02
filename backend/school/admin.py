@@ -1,6 +1,6 @@
 from django.contrib import admin
 
-from .models import WordAudio, Application, SiteSettings, Story, Book, Chapter, Course, Group, Homework, HomeworkFile, Lesson, Charge, LibrarySection, Payment, Profile, TeacherPayout, Recording
+from .models import GroupTask, WordAudio, Application, SiteSettings, Story, Book, Chapter, Course, Group, Homework, HomeworkFile, Lesson, Charge, LibrarySection, Payment, Profile, TeacherPayout, Recording
 
 
 @admin.register(Course)
@@ -105,3 +105,9 @@ class StoryAdmin(admin.ModelAdmin):
 class WordAudioAdmin(admin.ModelAdmin):
     list_display = ["ar", "chapter", "created_at"]
     list_filter = ["chapter__course"]
+
+
+@admin.register(GroupTask)
+class GroupTaskAdmin(admin.ModelAdmin):
+    list_display = ["group", "chapter_num", "replace", "due", "author"]
+    list_filter = ["group"]

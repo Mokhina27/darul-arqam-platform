@@ -53,13 +53,14 @@ export default function App() {
       if (!m) { setData(null); return; }
       const teacher = m.role === 'teacher' || m.role === 'admin';
       const none = Promise.resolve([]);
-      const [chapters, groups, recordings, homework, courses, config, sections, books, students, lessons, staff, stories] = await Promise.all([
+      const [chapters, groups, recordings, homework, courses, config, sections, books, students, lessons, staff, stories, tasks] = await Promise.all([
         api.chapters(), api.groups(), api.recordings(), api.homework(), api.courses(), api.config(), api.sections(), api.books(),
         teacher ? api.students() : none, teacher ? api.lessons() : none, m.role === 'admin' ? api.staff() : none, api.stories(),
+        api.tasks().catch(() => []),
       ]);
       document.documentElement.dataset.arfont = config.arabic_font || 'scheherazade';
       setRecordedAudio(chapters);
-      setData({ chapters, groups, recordings, homework, courses, config, sections, books, students, lessons, staff, stories });
+      setData({ chapters, groups, recordings, homework, courses, config, sections, books, students, lessons, staff, stories, tasks });
     } catch (e) { setError(e.message || String(e)); }
   }, [toast]);
   useEffect(() => { load(); }, []); // eslint-disable-line react-hooks/exhaustive-deps

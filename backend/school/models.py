@@ -120,6 +120,26 @@ class WordAudio(models.Model):
         return self.ar
 
 
+class GroupTask(models.Model):
+    """Задание преподавателя своей группе: дополнительно к заданию главы или вместо него."""
+    group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="tasks", verbose_name="Группа")
+    chapter_num = models.PositiveIntegerField("Номер главы")
+    text = models.TextField("Задание")
+    replace = models.BooleanField("Вместо задания из главы", default=False)
+    due = models.DateField("Сдать до", null=True, blank=True)
+    author = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True,
+                               related_name="+", verbose_name="Кто дал")
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ["chapter_num", "created_at"]
+        verbose_name = "Задание группе"
+        verbose_name_plural = "Задания группам"
+
+    def __str__(self):
+        return f"{self.group} · глава {self.chapter_num}"
+
+
 class Recording(models.Model):
     group = models.ForeignKey(Group, on_delete=models.CASCADE, related_name="recordings", verbose_name="Группа")
     chapter_num = models.PositiveIntegerField("Номер главы")

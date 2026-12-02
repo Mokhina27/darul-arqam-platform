@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { api } from '../api.js';
 import { useApp } from '../ctx.js';
 import { Ar, Empty, Feedback, Hand, Mark, Section, Sticker, Tape } from '../ui.jsx';
-import { WEEKDAYS, fmt, parseLines, toLines } from '../utils.js';
+import { WEEKDAYS, fmt, fmtDay, parseLines, toLines } from '../utils.js';
 import { CourseCards, HomeworkCard, nav } from './student.jsx';
 import { ChapterImport, CoursePicker, Hint, LinesField, Tip, resolveCourse } from './editor.jsx';
 
@@ -239,6 +239,71 @@ export function Students() {
 }
 
 /* ---------- группы ---------- */
+function GroupTasks({ g }) {
+  const { chapters, tasks, run } = useApp();
+  const [edit, setEdit] = useState(null); // null | 'new' | id
+  const list = tasks.filter((t) => t.group === g.id);
+  const chs = chapters.filter((c) => c.course === g.course).sort((a, b) => a.num - b.num);
+  const cur = edit === 'new' ? { chapter_num: g.current || 1, text: '', replace: false, due: '' } : list.find((t) => t.id === edit);
+  const [num, setNum] = useState(cur?.chapter_num);
+  const book = chs.find((c) => c.num === +(num ?? cur?.chapter_num))?.homework;
+  async function save(e) {
+    e.preventDefault();
+    const d = Object.fromEntries(new FormData(e.target));
+    const body = { group: g.id, chapter_num: +d.chapter_num, text: d.text.trim(), replace: d.replace === '1', due: d.due || null };
+    if (cur.id) body.id = cur.id;
+    if (await run(() => api.saveTask(body), cur.id ? 'Задание изменено' : 'Задание отправлено группе')) setEdit(null);
+  }
+  const open = (v) => { setEdit(v); setNum(undefined); };
+  return (
+    <div className="gtasks">
+      <div className="row between">
+        <Hand className="comment-k">домашние задания группе{list.length ? ` · ${list.length}` : ''}</Hand>
+        {!cur && <button type="button" className="btn ghost sm" onClick={() => open('new')}>+ Дать задание</button>}
+      </div>
+      {list.length > 0 && !cur && (
+        <ul className="gtask-list">
+          {list.map((t) => (
+            <li key={t.id}>
+              <span><b>Глава {t.chapter_num}</b> · {t.replace ? 'вместо задания из главы' : 'дополнительно'}{t.due ? ` · до ${fmtDay(t.due)}` : ''}{t.chapter_num > g.unlocked ? ' · глава ещё закрыта' : ''}</span>
+              <p>{t.text}</p>
+              <div className="row">
+                <button type="button" className="btn ghost sm" onClick={() => open(t.id)}>Изменить</button>
+                <Confirm onYes={() => run(() => api.deleteTask(t.id), 'Задание удалено')}>Удалить</Confirm>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+      {!list.length && !cur && <small className="tip">Задание из главы ученицы видят сами. Здесь можно дать группе своё — вместо него или дополнительно.</small>}
+      {cur && (
+        <form className="settings" onSubmit={save}>
+          <div className="grid2">
+            <div>
+              <label htmlFor={`tk-ch-${g.id}`}>Глава</label>
+              <select id={`tk-ch-${g.id}`} name="chapter_num" defaultValue={cur.chapter_num} onChange={(e) => setNum(+e.target.value)}>
+                {chs.map((c) => <option key={c.id} value={c.num}>Глава {c.num}. {c.title}</option>)}
+              </select>
+            </div>
+            <div><label htmlFor={`tk-due-${g.id}`}>Сдать до (по желанию)</label><input id={`tk-due-${g.id}`} name="due" type="date" defaultValue={cur.due || ''} /></div>
+          </div>
+          {book && <div className="book-task"><Hand className="mute">задание из главы:</Hand> <span>{book}</span></div>}
+          <div className="ai-modes two">
+            <label className="ai-mode"><input type="radio" name="replace" value="0" defaultChecked={!cur.replace} /><span><b>Дополнительно</b><small>ученицы увидят и задание главы, и ваше</small></span></label>
+            <label className="ai-mode"><input type="radio" name="replace" value="1" defaultChecked={cur.replace} /><span><b>Вместо задания из главы</b><small>ученицы этой группы увидят только ваше</small></span></label>
+          </div>
+          <label htmlFor={`tk-t-${g.id}`}>Задание</label>
+          <textarea id={`tk-t-${g.id}`} name="text" rows={4} required defaultValue={cur.text} placeholder="Например: выучить диалог наизусть и записать голосовое; написать 5 предложений о своей семье" />
+          <div className="row mt">
+            <button className="btn sm">{cur.id ? 'Сохранить' : 'Отправить группе'}</button>
+            <button type="button" className="btn ghost sm" onClick={() => setEdit(null)}>Отмена</button>
+          </div>
+        </form>
+      )}
+    </div>
+  );
+}
+
 function GroupCard({ g, i }) {
   const { chapters, courses, staff, admin, run } = useApp();
   const link = `${location.origin}${location.pathname}#join-${g.invite_code}`;
@@ -276,6 +341,7 @@ function GroupCard({ g, i }) {
         </select>
         <button className="btn ghost sm" onClick={() => setEdit(!edit)}>{edit ? 'Скрыть настройки' : 'Настройки'}</button>
       </div>
+      <GroupTasks g={g} />
       {edit && (
         <form className="settings" onSubmit={(e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)); const days = [0, 1, 2, 3, 4, 5, 6].filter((k) => e.target.elements[`day${k}`].checked); const body = { id: g.id, name: d.name.trim(), course: +d.course, schedule: d.schedule.trim(), lesson_days: days, lesson_time: d.lesson_time || null, meeting_url: d.meeting_url.trim(), package_size: +d.package_size, remind_after: +d.remind_after }; if (admin) Object.assign(body, { teacher: d.teacher ? +d.teacher : null, price: +d.price || 0, teacher_rate: +d.teacher_rate || 0, teacher_rate_type: d.teacher_rate_type }); run(() => api.saveGroup(body), 'Сохранено').then((ok) => ok && setEdit(false)); }}>
           <div className="grid2">
@@ -403,7 +469,7 @@ export function ChaptersAdmin() {
           <LinesField id="c-d" name="dialogue" label="Диалог: реплика — перевод" rows={7} defaultValue={cur.dialogue} chapter={cur}
             tip="Реплики по очереди: 1-я строка — А, 2-я — Б, 3-я — снова А. Ученица может скрыть перевод и проверить себя." example={'مَا اسْمُكِ؟ — Как тебя зовут?\nاِسْمِي مَرْيَمُ — Меня зовут Марьям'} />
           <label htmlFor="c-h">Домашнее задание</label>
-          <Tip>Что сделать и как сдать: текстом, фото тетради или голосовым — ученица увидит это в главе и во вкладке «Домашка».</Tip>
+          <Tip>Общее задание главы для всех групп: ученица увидит его в главе и во вкладке «Домашка». Своё задание для одной группы — вместо этого или дополнительно — преподаватель даёт в «Группах» → «+ Дать задание».</Tip>
           <textarea id="c-h" name="homework" rows={3} defaultValue={cur.homework} placeholder="Например: выучить 10 слов, прочитать диалог вслух и записать голосовое" />
           <Hint title="Как добавить звук к словам">
             <p><b>Сразу, без загрузки:</b> у каждого слова кнопка 🔊 — читает голос браузера. На iPhone и Mac он обычно хороший, на некоторых Android — может отсутствовать.</p>

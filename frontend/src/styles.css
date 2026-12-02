@@ -838,3 +838,18 @@ input[type=file] { padding: 10px; background: var(--paper); border-style: dashed
 .upload-bar > span { display: block; height: 100%; background: var(--sage-ink); transition: width .3s; }
 .import-list { margin: 8px 0 12px; padding-left: 20px; display: grid; gap: 4px; }
 .import-panel { flex-basis: 100%; }
+
+/* задания группе */
+.gtasks { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--line); }
+.gtask-list { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; }
+.gtask-list li { background: var(--paper); border-radius: 10px; padding: 10px 12px; }
+.gtask-list li > span { font-size: 14px; color: var(--brown); }
+.gtask-list li p { margin: 4px 0 8px; white-space: pre-wrap; }
+.book-task { margin: 4px 0 10px; padding: 8px 12px; background: var(--paper); border-radius: 10px; font-size: 14px; white-space: pre-wrap; }
+.ai-modes.two { grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); margin-bottom: 8px; }
+.tasks { display: grid; gap: 10px; }
+.task-extra { padding: 10px 12px; background: rgba(255, 250, 242, .8); border-left: 4px solid var(--latte); border-radius: 8px; }
+.task-extra.main { border-left-color: var(--rose-ink); }
+.task-extra .letter-text { margin: 2px 0 0; }
+.words-src { align-items: center; gap: 10px; }
+.words-src .seg button:disabled { opacity: .45; cursor: default; }

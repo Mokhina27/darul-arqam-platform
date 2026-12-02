@@ -2,7 +2,7 @@ from django.core import signing
 from django.db.models import Max
 from rest_framework import serializers
 
-from .models import Book, Chapter, Course, Group, Homework, HomeworkFile, Lesson, LibrarySection, Profile, Recording
+from .models import Book, Chapter, Course, Group, GroupTask, Homework, HomeworkFile, Lesson, LibrarySection, Profile, Recording
 from .permissions import can_open_chapter, is_admin, is_teacher
 from .services import progress
 
@@ -164,6 +164,24 @@ class StaffSerializer(serializers.ModelSerializer):
     class Meta:
         model = Profile
         fields = ["id", "full_name", "login", "email", "phone", "role", "groups_count", "students_count"]
+
+
+class GroupTaskSerializer(serializers.ModelSerializer):
+    group_name = serializers.CharField(source="group.name", read_only=True)
+    author_name = serializers.SerializerMethodField()
+
+    class Meta:
+        model = GroupTask
+        fields = ["id", "group", "group_name", "chapter_num", "text", "replace", "due", "author_name", "created_at"]
+
+    def get_author_name(self, obj):
+        return display_name(obj.author) if obj.author else ""
+
+    def validate_text(self, value):
+        value = (value or "").strip()
+        if not value:
+            raise serializers.ValidationError("Напишите задание")
+        return value
 
 
 class RecordingSerializer(serializers.ModelSerializer):

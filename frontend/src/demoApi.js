@@ -64,6 +64,7 @@ export function createDemoApi() {
       { id: 5, course: 1, num: 5, title: 'Еда и напитки', words: P('مَاءٌ — вода\nخُبْزٌ — хлеб'), extra: [], phrases: [], dialogue: [], homework: '' },
       { id: 6, course: 1, num: 6, title: 'Время и дни недели', words: P('يَوْمٌ — день\nسَاعَةٌ — час'), extra: [], phrases: [], dialogue: [], homework: '' },
     ],
+    tasks: [],
     recordings: [
       { id: 2, group: 1, chapter_num: 2, title: 'Урок 2 — предметы в классе', url: 'https://example.com/zapis-uroka-2', created_at: '2026-11-17T18:00' },
       { id: 1, group: 1, chapter_num: 1, title: 'Урок 1 — знакомство', url: 'https://example.com/zapis-uroka-1', created_at: '2026-11-10T18:00' },
@@ -321,6 +322,9 @@ export function createDemoApi() {
     async recordings() { const ids = isT() ? myGroups().map((g) => g.id) : []; const g = groupOf(me()); return ok((isT() ? db.recordings.filter((r) => ids.includes(r.group)) : db.recordings.filter((r) => g && r.group === g.id && r.chapter_num <= g.unlocked)).map((r) => ({ ...r, group_name: db.groups.find((x) => x.id === r.group)?.name }))); },
     async addRecording(r) { db.recordings.unshift({ ...r, id: id(), created_at: now() }); },
     async deleteRecording(rid) { db.recordings = db.recordings.filter((r) => r.id !== rid); },
+    async tasks() { const g = groupOf(me()); const ids = isT() ? myGroups().map((x) => x.id) : []; return ok((isT() ? db.tasks.filter((t) => ids.includes(t.group)) : db.tasks.filter((t) => g && t.group === g.id && t.chapter_num <= g.unlocked)).map((t) => ({ ...t, group_name: db.groups.find((x) => x.id === t.group)?.name })).sort((a, b) => a.chapter_num - b.chapter_num)); },
+    async saveTask(t) { if (!String(t.text || '').trim()) fail('Напишите задание'); if (t.id) { Object.assign(db.tasks.find((x) => x.id === t.id), t); return ok(t); } const nt = { replace: false, due: null, ...t, id: id(), author_name: me().full_name, created_at: now() }; db.tasks.push(nt); return ok(nt); },
+    async deleteTask(tid) { db.tasks = db.tasks.filter((t) => t.id !== tid); },
     async homework() {
       if (!isT()) return ok(db.homework.filter((h) => h.student === me().id).map(hwOut).map((h) => ((db.settings.ai_provider === 'gemini' ? db.settings.gemini_key : db.settings.ai_key) && db.settings.ai_mode === 'auto_student' ? h : { ...h, ai_comment: '' })));
       const ids = myGroups().map((g) => g.id);

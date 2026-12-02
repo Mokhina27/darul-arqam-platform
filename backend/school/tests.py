@@ -230,3 +230,24 @@ class PlatformFlowTest(TestCase):
         g = self._group()
         s.post("/api/join/", {"code": g["invite_code"]}, format="json")
         self.assertEqual(len(s.get("/api/stories/").json()), 1)
+
+    def test_group_tasks(self):
+        self._chapters()
+        g = self._group()
+        s, _ = self._student()
+        s.post("/api/join/", {"code": g["invite_code"]}, format="json")
+        # чужой преподаватель не может дать задание группе
+        r = self.a.post("/api/staff/", {"full_name": "Другая", "login": "other@school.uz", "password": "teach12345", "role": "teacher"}, format="json")
+        other = client_for(User.objects.get(username="other@school.uz"))
+        self.assertEqual(other.post("/api/tasks/", {"group": g["id"], "chapter_num": 1, "text": "x"}, format="json").status_code, 403)
+        r = self.t.post("/api/tasks/", {"group": g["id"], "chapter_num": 1, "text": "Выучить диалог наизусть", "replace": True}, format="json")
+        self.assertEqual(r.status_code, 201, r.content)
+        tid = r.json()["id"]
+        self.t.post("/api/tasks/", {"group": g["id"], "chapter_num": 2, "text": "Задание ко 2 главе"}, format="json")
+        tasks = s.get("/api/tasks/").json()  # вторая глава ещё закрыта
+        self.assertEqual([t["chapter_num"] for t in tasks], [1])
+        self.assertTrue(tasks[0]["replace"])
+        self.assertEqual(self.t.patch(f"/api/tasks/{tid}/", {"text": "Новый текст"}, format="json").json()["text"], "Новый текст")
+        self.assertEqual(s.post("/api/tasks/", {"group": g["id"], "chapter_num": 1, "text": "x"}, format="json").status_code, 403)
+        self.assertEqual(self.t.post("/api/tasks/", {"group": g["id"], "chapter_num": 1, "text": "  "}, format="json").status_code, 400)
+        self.assertEqual(self.a.delete(f"/api/tasks/{tid}/").status_code, 204)

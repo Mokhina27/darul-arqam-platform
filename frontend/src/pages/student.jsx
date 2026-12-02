@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { useApp } from '../ctx.js';
 import { Ar, Arrow, Clip, Empty, Feedback, Flower, Hand, Lock, Mark, Pin, Play, Section, SpeakBtn, Sparkle, Stamp, Sticker, Tape } from '../ui.jsx';
-import { NOTE_COLORS, WEEKDAYS, firstName, fmt, hasArabic, nextLesson, tilt } from '../utils.js';
+import { NOTE_COLORS, WEEKDAYS, chapterTasks, firstName, fmt, fmtDay, hasArabic, nextLesson, tilt } from '../utils.js';
 
 export const nav = { hwChapter: null, review: false };
 const goHw = (id) => { nav.hwChapter = id; location.hash = 'hw'; };
@@ -87,7 +87,7 @@ export function Polaroids({ recs }) {
 }
 
 function ChapterBody({ ch }) {
-  const { recordings, me, teacher } = useApp();
+  const { recordings, me, teacher, tasks } = useApp();
   const recs = recordings.filter((r) => r.chapter_num === ch.num && (teacher || r.group === me.group?.id));
   return (
     <>
@@ -100,11 +100,11 @@ function ChapterBody({ ch }) {
       {ch.phrases?.length > 0 && <Section title="Фразы"><Strips phrases={ch.phrases} /></Section>}
       {ch.dialogue?.length > 0 && <Section title="Диалог и перевод" note="то, что читали на уроке"><Dialogue lines={ch.dialogue} /></Section>}
       <Section title="Запись урока"><Polaroids recs={recs} /></Section>
-      {ch.homework && (
+      {chapterTasks(ch, teacher ? [] : tasks).any && (
         <Section title="Домашнее задание">
           <div className="letter">
             <Clip style={{ position: 'absolute', top: -18, left: 26 }} />
-            <p className="letter-text">{ch.homework}</p>
+            <TaskList ch={ch} />
             {!teacher && <button className="btn" onClick={() => goHw(ch.id)}>Сдать домашку</button>}
           </div>
         </Section>
@@ -221,7 +221,7 @@ export function WeekWords() {
 }
 
 export function Home() {
-  const { me, chapters, homework, recordings } = useApp();
+  const { me, chapters, homework, recordings, tasks } = useApp();
   const [prog, setProg] = useState(null);
   useEffect(() => { api.progress().then(setProg).catch(() => {}); }, []);
   const g = me.group;
@@ -256,7 +256,7 @@ export function Home() {
           </div>
           <div className="row mt">
             <a className="btn" href="#games">Повторить в игре</a>
-            {ch.homework && <button className="btn ghost" onClick={() => goHw(ch.id)}>Сдать домашку</button>}
+            {chapterTasks(ch, tasks).any && <button className="btn ghost" onClick={() => goHw(ch.id)}>Сдать домашку</button>}
             {hw && <Stamp status={hw.status} />}
           </div>
         </div>
@@ -413,8 +413,24 @@ function VoiceRecorder({ clips, setClips }) {
   );
 }
 
+export function TaskList({ ch }) {
+  const { tasks, teacher } = useApp();
+  const t = chapterTasks(ch, teacher ? [] : tasks);
+  return (
+    <div className="tasks">
+      {t.main && <p className="letter-text">{t.main}</p>}
+      {t.list.map((x) => (
+        <div key={x.id} className={`task-extra ${x.replace ? 'main' : ''}`}>
+          <Hand className="comment-k">{x.replace ? 'задание от преподавателя' : 'дополнительно от преподавателя'}{x.due ? ` · сдать до ${fmtDay(x.due)}` : ''}</Hand>
+          <p className="letter-text">{x.text}</p>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 export function HomeworkPage() {
-  const { chapters, homework, me, run, config, reload } = useApp();
+  const { chapters, homework, me, run, config, reload, tasks } = useApp();
   const [clips, setClips] = useState([]);
   const aiNow = config.ai_enabled && config.ai_mode === 'auto_student';
   // ИИ проверяет в фоне — подтягиваем результат сами, пока ждём (до 5 минут после сдачи)
@@ -428,7 +444,8 @@ export function HomeworkPage() {
   const def = nav.hwChapter || open.find((c) => c.num === me.group?.current)?.id || open[open.length - 1]?.id;
   const [sel, setSel] = useState(def);
   const [busy, setBusy] = useState(false);
-  const task = open.find((c) => String(c.id) === String(sel))?.homework;
+  const selCh = open.find((c) => String(c.id) === String(sel));
+  const hasTask = selCh && chapterTasks(selCh, tasks).any;
 
   async function submit(e) {
     e.preventDefault();
@@ -452,7 +469,7 @@ export function HomeworkPage() {
               {open.map((c) => <option key={c.id} value={c.id}>Глава {c.num}. {c.title}</option>)}
             </select>
           </div>
-          {task && <div className="note note-butter task" style={{ '--t': '1deg' }}><Hand className="comment-k">задание</Hand><p>{task}</p></div>}
+          {hasTask && <div className="note note-butter task" style={{ '--t': '1deg' }}><Hand className="comment-k">задание</Hand><TaskList ch={selCh} /></div>}
         </div>
         <label htmlFor="hw-text">Ответ — можно писать по-арабски</label>
         <textarea id="hw-text" name="text" dir="auto" rows={6} placeholder="Напиши ответ здесь…" />
