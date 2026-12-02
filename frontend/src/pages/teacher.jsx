@@ -4,7 +4,7 @@ import { useApp } from '../ctx.js';
 import { Ar, Empty, Feedback, Hand, Mark, Section, Sticker, Tape } from '../ui.jsx';
 import { WEEKDAYS, fmt, parseLines, toLines } from '../utils.js';
 import { CourseCards, HomeworkCard, nav } from './student.jsx';
-import { CoursePicker, Hint, LinesField, Tip, resolveCourse } from './editor.jsx';
+import { ChapterImport, CoursePicker, Hint, LinesField, Tip, resolveCourse } from './editor.jsx';
 
 export const Confirm = ({ onYes, children = 'Удалить', className = 'btn ghost sm' }) => {
   const [sure, setSure] = useState(false);
@@ -240,7 +240,7 @@ export function Students() {
 
 /* ---------- группы ---------- */
 function GroupCard({ g, i }) {
-  const { chapters, staff, admin, run } = useApp();
+  const { chapters, courses, staff, admin, run } = useApp();
   const link = `${location.origin}${location.pathname}#join-${g.invite_code}`;
   const [edit, setEdit] = useState(false);
   return (
@@ -277,9 +277,10 @@ function GroupCard({ g, i }) {
         <button className="btn ghost sm" onClick={() => setEdit(!edit)}>{edit ? 'Скрыть настройки' : 'Настройки'}</button>
       </div>
       {edit && (
-        <form className="settings" onSubmit={(e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)); const days = [0, 1, 2, 3, 4, 5, 6].filter((k) => e.target.elements[`day${k}`].checked); const body = { id: g.id, name: d.name.trim(), schedule: d.schedule.trim(), lesson_days: days, lesson_time: d.lesson_time || null, meeting_url: d.meeting_url.trim(), package_size: +d.package_size, remind_after: +d.remind_after }; if (admin) Object.assign(body, { teacher: d.teacher ? +d.teacher : null, price: +d.price || 0, teacher_rate: +d.teacher_rate || 0, teacher_rate_type: d.teacher_rate_type }); run(() => api.saveGroup(body), 'Сохранено').then((ok) => ok && setEdit(false)); }}>
+        <form className="settings" onSubmit={(e) => { e.preventDefault(); const d = Object.fromEntries(new FormData(e.target)); const days = [0, 1, 2, 3, 4, 5, 6].filter((k) => e.target.elements[`day${k}`].checked); const body = { id: g.id, name: d.name.trim(), course: +d.course, schedule: d.schedule.trim(), lesson_days: days, lesson_time: d.lesson_time || null, meeting_url: d.meeting_url.trim(), package_size: +d.package_size, remind_after: +d.remind_after }; if (admin) Object.assign(body, { teacher: d.teacher ? +d.teacher : null, price: +d.price || 0, teacher_rate: +d.teacher_rate || 0, teacher_rate_type: d.teacher_rate_type }); run(() => api.saveGroup(body), 'Сохранено').then((ok) => ok && setEdit(false)); }}>
           <div className="grid2">
             <div><label htmlFor={`gn-${g.id}`}>Название</label><input id={`gn-${g.id}`} name="name" defaultValue={g.name} required /></div>
+            <div><label htmlFor={`gco-${g.id}`}>Курс (учебник группы)</label><select id={`gco-${g.id}`} name="course" defaultValue={g.course}>{courses.map((c) => <option key={c.id} value={c.id}>{c.title}</option>)}</select></div>
             <div><label htmlFor={`gsch-${g.id}`}>Время занятий (текстом)</label><input id={`gsch-${g.id}`} name="schedule" defaultValue={g.schedule} placeholder="Пн, Ср, Пт · 9:00" /></div>
             <div><span className="lbl">Дни уроков — для напоминаний</span><div className="days">{WEEKDAYS.map((w, k) => <label key={k} className="day"><input type="checkbox" name={`day${k}`} defaultChecked={(g.lesson_days || []).includes(k)} />{w}</label>)}</div></div>
             <div><label htmlFor={`gtm-${g.id}`}>Начало урока</label><input id={`gtm-${g.id}`} name="lesson_time" type="time" defaultValue={(g.lesson_time || '').slice(0, 5)} /></div>
@@ -379,6 +380,7 @@ export function ChaptersAdmin() {
           <li><b>Сохраните</b> — и откройте «предпросмотр» под словами: у каждого слова появятся кнопки ▶ послушать, 🎙 записать свой голос, ⬆ загрузить файл.</li>
         </ol>
         <p>Из этих же слов сами собираются игры: карточки, тест, пары, пазл из букв; из фраз и диалога — «Собери фразу».</p>
+        <p><b>Много глав сразу:</b> кнопка «⬆ Загрузить главы из файла» принимает файл .json (его может подготовить Claude по страницам учебника). Главы с тем же курсом и номером обновятся, новые добавятся.</p>
       </Hint>
       {cur ? (
         <form className="paper pad" onSubmit={save} key={edit}>
@@ -422,7 +424,7 @@ export function ChaptersAdmin() {
             {cur.id && <Confirm onYes={async () => { if (await run(() => api.deleteChapter(cur.id), 'Глава удалена')) setEdit(null); }}>Удалить главу</Confirm>}
           </div>
         </form>
-      ) : <button className="btn mb" onClick={() => setEdit('new')}>+ Добавить главу</button>}
+      ) : <div className="row"><button className="btn mb" onClick={() => setEdit('new')}>+ Добавить главу</button><ChapterImport /></div>}
       <div className="stack mt">
         {courses.map((co) => {
           const list = chapters.filter((c) => c.course === co.id);

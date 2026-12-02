@@ -9,15 +9,22 @@ import { Hint, Tip } from './editor.jsx';
 const COVERS = ['rose', 'sage', 'sky', 'butter', 'lilac', 'peach'];
 
 function BookForm({ onClose }) {
-  const { sections, run, toast } = useApp();
+  const { sections, run, toast, config } = useApp();
+  const maxMb = config.max_book_mb || 200;
+  const [pct, setPct] = useState(null);
   async function submit(e) {
     e.preventDefault();
+    if (pct !== null) return;
     const f = e.target, d = Object.fromEntries(new FormData(f));
     const file = f.elements.file.files[0];
     const book = { section: d.section, title: d.title.trim(), author: d.author.trim(), level: d.level.trim(), description: d.description.trim(), url: d.url.trim() };
     if (file) book.file = file;
     if (!file && !book.url) { toast('Прикрепите файл или вставьте ссылку на книгу'); return; }
-    if (await run(() => api.saveBook(book), 'Книга добавлена')) onClose();
+    if (file && file.size > maxMb * 1024 * 1024) { toast(`Файл ${Math.round(file.size / 1048576)} МБ — больше ${maxMb} МБ. Сожмите PDF или вставьте ссылку`); return; }
+    setPct(file ? 0 : null);
+    const ok = await run(() => api.saveBook(book, file ? setPct : undefined), 'Книга добавлена');
+    setPct(null);
+    if (ok) onClose();
   }
   return (
     <form className="paper pad" onSubmit={submit}>
@@ -26,8 +33,8 @@ function BookForm({ onClose }) {
       <Hint title="Как добавить книгу">
         <ol>
           <li>Выберите раздел (нет нужного — закройте форму и добавьте раздел справа от кнопки).</li>
-          <li><b>Файл</b> — PDF до 50 МБ: книга хранится на сайте и открывается только ученицам школы.</li>
-          <li><b>Или ссылка</b> — если файл большой: Google Диск («Все, у кого есть ссылка») или пост в Telegram-канале.</li>
+          <li><b>Файл</b> — PDF до {maxMb} МБ: книга хранится на сайте и открывается только ученицам школы. Большая книга грузится несколько минут — не закрывайте страницу, пока идёт полоса загрузки.</li>
+          <li><b>Или ссылка</b> — если файл ещё больше: Google Диск («Все, у кого есть ссылка») или пост в Telegram-канале. PDF можно и сжать, например на ilovepdf.com → «Сжать PDF».</li>
           <li>«Коротко о книге» поможет ученицам понять, для какого уровня она.</li>
         </ol>
       </Hint>
@@ -39,10 +46,16 @@ function BookForm({ onClose }) {
       </div>
       <label htmlFor="b-d">Коротко о книге</label><textarea id="b-d" name="description" rows={2} />
       <div className="grid2">
-        <div><label htmlFor="b-f">Файл (PDF, до 50 МБ)</label><input id="b-f" name="file" type="file" accept="application/pdf,image/*,audio/*,.epub" /></div>
+        <div><label htmlFor="b-f">Файл (PDF, до {maxMb} МБ)</label><input id="b-f" name="file" type="file" accept="application/pdf,image/*,audio/*,.epub" /></div>
         <div><label htmlFor="b-u">…или ссылка (Google Диск, Telegram)</label><input id="b-u" name="url" type="url" placeholder="https://…" /></div>
       </div>
-      <div className="row mt"><button className="btn">Добавить книгу</button><button type="button" className="btn ghost" onClick={onClose}>Отмена</button></div>
+      {pct !== null && (
+        <div role="status">
+          <div className="upload-bar"><span style={{ width: `${pct}%` }} /></div>
+          <Hand className="mute">{pct < 100 ? `загружаю книгу: ${pct}% — не закрывайте страницу` : 'сохраняю на сервере…'}</Hand>
+        </div>
+      )}
+      <div className="row mt"><button className="btn" disabled={pct !== null}>{pct !== null ? 'Загружаю…' : 'Добавить книгу'}</button><button type="button" className="btn ghost" onClick={onClose} disabled={pct !== null}>Отмена</button></div>
     </form>
   );
 }

@@ -134,7 +134,7 @@ def me(request):
 def config(request):
     from .models import SiteSettings
     st = SiteSettings.get()
-    return Response({"contact_url": st.contact_url or settings.SCHOOL_CONTACT_URL, "ai_enabled": ai.enabled(), "ai_mode": ai.mode(), "ai_provider": ai.provider(),
+    return Response({"contact_url": st.contact_url or settings.SCHOOL_CONTACT_URL, "max_book_mb": settings.MAX_BOOK_FILE_MB, "ai_enabled": ai.enabled(), "ai_mode": ai.mode(), "ai_provider": ai.provider(),
                      "currency": st.currency or settings.SCHOOL_CURRENCY, "school_name": st.school_name,
                      "bot": st.bot_username or settings.TELEGRAM_BOT_USERNAME, "telegram_enabled": bool(settings.TELEGRAM_BOT_TOKEN),
                      "week_words_count": st.week_words_count, "week_words_days": st.week_words_days,

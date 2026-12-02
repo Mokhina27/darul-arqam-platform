@@ -343,14 +343,15 @@ export function createDemoApi() {
       if (approve) Object.assign(h, { status: 'approved', teacher_comment: c, reviewed_at: now() });
       return ok(hwOut(h));
     },
-    async courses() { return ok(db.courses.slice().sort((a, b) => a.sort - b.sort)); },
+    async courses() { return ok(db.courses.filter((c) => isT() || c.show_in_catalog !== false).sort((a, b) => a.sort - b.sort)); },
     async saveCourse(c) { if (c.id) { Object.assign(db.courses.find((x) => x.id === c.id), c); return ok(c); } const nc = { description: '', level: '', sort: db.courses.length + 1, show_in_catalog: false, ...c, id: id() }; db.courses.push(nc); return ok(nc); },
     async deleteCourse(cid) { db.courses = db.courses.filter((c) => c.id !== cid); },
     async sections() { if (!isT() && !groupOf(me())) return ok([]); return ok(db.sections.map((s) => ({ ...s, books_count: db.books.filter((b) => b.section === s.id).length }))); },
     async saveSection(s) { if (s.id) Object.assign(db.sections.find((x) => x.id === s.id), s); else db.sections.push({ ...s, id: id() }); },
     async deleteSection(sid) { db.sections = db.sections.filter((s) => s.id !== sid); db.books = db.books.filter((b) => b.section !== sid); },
     async books() { if (!isT() && !groupOf(me())) return ok([]); return ok(db.books.map((b) => ({ ...b, section_title: db.sections.find((s) => s.id === b.section)?.title, file_url: b.file_url || '' }))); },
-    async saveBook(b) {
+    async saveBook(b, onProgress) {
+      if (onProgress) { for (const v of [25, 60, 100]) { onProgress(v); await new Promise((r) => setTimeout(r, 150)); } }
       const { file, ...rest } = b;
       const extra = file ? { file_url: URL.createObjectURL(file), file_name: file.name, content_type: file.type } : {};
       if (b.id) Object.assign(db.books.find((x) => x.id === b.id), rest, extra);

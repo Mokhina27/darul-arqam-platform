@@ -71,10 +71,27 @@ function createRealApi() {
     courses: courses.list, saveCourse: courses.save, deleteCourse: courses.remove,
     sections: sections.list, saveSection: sections.save, deleteSection: sections.remove,
     books: () => req('GET', 'library/books/'),
-    saveBook(b) {
+    saveBook(b, onProgress) {
       const fd = new FormData();
       Object.entries(b).forEach(([k, v]) => { if (v !== undefined && v !== null && k !== 'id') fd.append(k, v); });
-      return b.id ? req('PATCH', `library/books/${b.id}/`, fd) : req('POST', 'library/books/', fd);
+      const method = b.id ? 'PATCH' : 'POST';
+      const path = b.id ? `library/books/${b.id}/` : 'library/books/';
+      if (!onProgress) return req(method, path, fd);
+      // большие книги — с полосой загрузки
+      return new Promise((resolve, reject) => {
+        const x = new XMLHttpRequest();
+        x.open(method, `/api/${path}`);
+        if (token) x.setRequestHeader('Authorization', `Token ${token}`);
+        x.upload.onprogress = (e) => { if (e.lengthComputable) onProgress(Math.round((e.loaded / e.total) * 100)); };
+        x.onload = () => {
+          let data = null;
+          try { data = JSON.parse(x.responseText); } catch { /* empty */ }
+          if (x.status >= 200 && x.status < 300) resolve(data);
+          else reject(new Error(x.status === 413 ? 'Файл слишком большой для сервера' : errorText(data, x.status)));
+        };
+        x.onerror = () => reject(new Error('Связь прервалась — проверьте интернет и попробуйте ещё раз'));
+        x.send(fd);
+      });
     },
     deleteBook: (id) => req('DELETE', `library/books/${id}/`),
     financeStudents: (period) => req('GET', `finance/students/?period=${period || ''}`),

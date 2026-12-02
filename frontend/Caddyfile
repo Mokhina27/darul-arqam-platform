@@ -2,14 +2,15 @@
 {$DOMAIN} {
 	encode zstd gzip
 	request_body {
-		max_size 60MB
+		max_size 210MB
 	}
 
 	@backend path /api/* /admin/* /static/*
 	handle @backend {
 		reverse_proxy backend:8000 {
 			transport http {
-				read_timeout 130s
+				read_timeout 600s
+				write_timeout 600s
 			}
 		}
 	}

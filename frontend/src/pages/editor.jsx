@@ -173,3 +173,87 @@ export function LinesField({ id, name, label, defaultValue, rows = 6, tip, examp
     </div>
   );
 }
+
+/* ---------- загрузка сразу многих глав из файла .json ---------- */
+function toPairs(list) {
+  return (Array.isArray(list) ? list : []).map((x) => {
+    if (typeof x === 'string') return parseLines(x)[0];
+    if (Array.isArray(x)) return { ar: String(x[0] || '').trim(), ru: String(x[1] || '').trim() };
+    if (x && typeof x === 'object') return { ar: String(x.ar || '').trim(), ru: String(x.ru || '').trim() };
+    return null;
+  }).filter((x) => x && x.ar);
+}
+
+export function parseChapterFile(text) {
+  const data = JSON.parse(text);
+  const list = Array.isArray(data) ? data : data.chapters;
+  if (!Array.isArray(list) || !list.length) throw new Error('В файле нет списка глав');
+  return list.map((c, i) => {
+    const num = parseInt(c.num ?? c.number ?? i + 1, 10);
+    const title = String(c.title || '').trim();
+    if (!num || !title) throw new Error(`Глава №${i + 1}: нужен номер и название`);
+    return {
+      course: String(c.course || data.course || '').trim(), num, title,
+      words: toPairs(c.words), extra: toPairs(c.extra), phrases: toPairs(c.phrases), dialogue: toPairs(c.dialogue),
+      homework: String(c.homework || '').trim(),
+    };
+  });
+}
+
+export function ChapterImport() {
+  const { chapters, courses, run, toast } = useApp();
+  const [items, setItems] = useState(null);
+  const fileRef = useRef(null);
+
+  async function pick(e) {
+    const f = e.target.files[0];
+    e.target.value = '';
+    if (!f) return;
+    try { setItems(parseChapterFile(await f.text())); } catch (err) { toast(`Не получилось прочитать файл: ${err.message}`); }
+  }
+  const courseOf = (title) => courses.find((c) => c.title.trim().toLowerCase() === title.toLowerCase());
+  const exists = (it) => { const co = courseOf(it.course); return co && chapters.some((c) => c.course === co.id && c.num === it.num); };
+
+  async function upload() {
+    const ok = await run(async () => {
+      const made = new Map();
+      for (const it of items) {
+        const key = it.course.toLowerCase();
+        if (!made.has(key)) {
+          const co = courseOf(it.course) || (it.course ? await api.saveCourse({ title: it.course, level: '', description: '', sort: courses.length + made.size + 1, show_in_catalog: false }) : courses[0]);
+          if (!co) throw new Error('Укажите курс в файле');
+          made.set(key, co.id);
+        }
+        const course = made.get(key);
+        const old = chapters.find((c) => c.course === course && c.num === it.num);
+        const { course: _c, ...rest } = it;
+        await api.saveChapter({ ...rest, course, ...(old ? { id: old.id } : {}) });
+      }
+    }, `Загружено глав: ${items.length}`);
+    if (ok) setItems(null);
+  }
+
+  return (
+    <>
+      <button type="button" className="btn ghost mb" onClick={() => fileRef.current?.click()}>⬆ Загрузить главы из файла</button>
+      <input ref={fileRef} type="file" accept=".json,application/json" hidden onChange={pick} />
+      {items && (
+        <div className="paper pad mb import-panel">
+          <h3 className="h3">Проверьте перед загрузкой</h3>
+          <ol className="import-list">
+            {items.map((it) => (
+              <li key={`${it.course}-${it.num}`}>
+                <b>{it.course || 'курс по умолчанию'}</b> · глава {it.num}. {it.title} — слов: {it.words.length}, доп.: {it.extra.length}, фраз: {it.phrases.length}, диалог: {it.dialogue.length}
+                {exists(it) ? <span className="pv-bad"> · заменит существующую</span> : <span className="pv-ok"> · новая</span>}
+              </li>
+            ))}
+          </ol>
+          <div className="row">
+            <button type="button" className="btn" onClick={upload}>Загрузить {items.length} глав</button>
+            <button type="button" className="btn ghost" onClick={() => setItems(null)}>Отмена</button>
+          </div>
+        </div>
+      )}
+    </>
+  );
+}

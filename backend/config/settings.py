@@ -88,7 +88,8 @@ CORS_ALLOWED_ORIGINS = env_list("CORS_ALLOWED_ORIGINS", "http://localhost:5173")
 
 DATA_UPLOAD_MAX_MEMORY_SIZE = 60 * 1024 * 1024
 MAX_HOMEWORK_FILE_MB = int(os.environ.get("MAX_HOMEWORK_FILE_MB", "25"))
-MAX_BOOK_FILE_MB = int(os.environ.get("MAX_BOOK_FILE_MB", "50"))
+MAX_BOOK_FILE_MB = int(os.environ.get("MAX_BOOK_FILE_MB", "200"))
+FILE_UPLOAD_MAX_MEMORY_SIZE = 10 * 1024 * 1024  # большие файлы пишутся во временный файл, а не в память
 
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 AI_MODEL = os.environ.get("AI_MODEL", "claude-sonnet-5-5")
