@@ -273,6 +273,7 @@ class Book(models.Model):
         return self.title
 
 
+AI_PROVIDERS = [("gemini", "Gemini (Google) — бесплатный лимит"), ("claude", "Claude (Anthropic) — оплата по факту")]
 AI_MODES = [("manual", "По кнопке преподавателя"), ("auto", "Сразу после сдачи — видит преподаватель"),
             ("auto_student", "Сразу после сдачи — ошибки видит и ученица")]
 
@@ -289,6 +290,8 @@ class SiteSettings(models.Model):
                                    choices=[("scheherazade", "Scheherazade New"), ("amiri", "Amiri")])
     ai_key = models.CharField("Ключ Claude API для ИИ-проверки", max_length=300, blank=True)
     ai_mode = models.CharField("Когда ИИ проверяет домашку", max_length=20, default="manual", choices=AI_MODES)
+    ai_provider = models.CharField("Какой ИИ проверяет", max_length=20, default="gemini", choices=AI_PROVIDERS)
+    gemini_key = models.CharField("Ключ Gemini API (Google)", max_length=300, blank=True)
 
     class Meta:
         verbose_name = "Настройки школы"

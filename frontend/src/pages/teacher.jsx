@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { api } from '../api.js';
 import { useApp } from '../ctx.js';
-import { Ar, Empty, Hand, Mark, Section, Sticker, Tape } from '../ui.jsx';
+import { Ar, Empty, Feedback, Hand, Mark, Section, Sticker, Tape } from '../ui.jsx';
 import { WEEKDAYS, fmt, parseLines, toLines } from '../utils.js';
-import { CourseCards, HomeworkCard } from './student.jsx';
+import { CourseCards, HomeworkCard, nav } from './student.jsx';
 import { CoursePicker, Hint, LinesField, Tip, resolveCourse } from './editor.jsx';
 
 export const Confirm = ({ onYes, children = 'Удалить', className = 'btn ghost sm' }) => {
@@ -16,6 +16,8 @@ function ReviewCard({ h }) {
   const { run, config, admin } = useApp();
   const [comment, setComment] = useState(h.teacher_comment || '');
   const [busy, setBusy] = useState('');
+  const [needKey, setNeedKey] = useState(false);
+  const ai = (fn) => () => (config.ai_enabled ? fn() : setNeedKey(true));
   const act = async (key, fn, msg) => { setBusy(key); await run(fn, msg); setBusy(''); };
   async function aiDraft() {
     setBusy('ai');
@@ -27,7 +29,7 @@ function ReviewCard({ h }) {
     <HomeworkCard h={h} showName>
       {h.ai_comment ? (
         <div className="note note-lilac comment" style={{ '--t': '0.6deg' }}>
-          <Hand className="comment-k">проверка ИИ{config.ai_mode === 'auto_student' ? ' · ученица уже видит' : ''}</Hand><p>{h.ai_comment}</p>
+          <Hand className="comment-k">проверка ИИ{config.ai_mode === 'auto_student' ? ' · ученица уже видит' : ''}</Hand><Feedback text={h.ai_comment} />
           {!comment && <button type="button" className="link small" onClick={() => setComment(h.ai_comment)}>взять в мой комментарий</button>}
         </div>
       ) : h.status === 'pending' && config.ai_enabled && config.ai_mode !== 'manual' && h.files?.length + (h.text ? 1 : 0) > 0 ? (
@@ -38,11 +40,17 @@ function ReviewCard({ h }) {
       <div className="row mt">
         <button className="btn" disabled={!!busy} onClick={() => act('ok', () => api.review(h.id, 'approved', comment), 'Принято — ученица увидит комментарий')}>Одобрить</button>
         <button className="btn ghost" disabled={!!busy} onClick={() => (comment.trim() ? act('rev', () => api.review(h.id, 'revise', comment), 'Отправлено на доработку') : run(() => Promise.reject(new Error('напиши, что исправить'))))}>На доработку</button>
-        {config.ai_enabled ? <>
-          <button className="btn soft sm" disabled={!!busy} onClick={aiDraft}>{busy === 'ai' ? 'ИИ читает…' : h.ai_comment ? 'Проверить ИИ ещё раз' : 'Проверить ИИ'}</button>
-          <button className="btn rose sm" disabled={!!busy} onClick={() => act('aiok', () => api.aiCheck(h.id, true), 'ИИ проверил и одобрил')}>{busy === 'aiok' ? 'ИИ читает…' : 'Я занята — ИИ проверит и одобрит'}</button>
-        </> : <small className="tip">ИИ-проверка не подключена{admin ? <> — <a href="#school" className="link">Школа → Настройки</a></> : ' — её включает руководитель'}.</small>}
+        <button className="btn soft sm" disabled={!!busy} onClick={ai(aiDraft)}>{busy === 'ai' ? 'ИИ читает фото…' : h.ai_comment ? '✨ Проверить ИИ ещё раз' : '✨ Проверить ИИ'}</button>
+        <button className="btn rose sm" disabled={!!busy} onClick={ai(() => act('aiok', () => api.aiCheck(h.id, true), 'ИИ проверил и одобрил'))}>{busy === 'aiok' ? 'ИИ читает фото…' : 'Я занята — ИИ проверит и одобрит'}</button>
       </div>
+      {needKey && (
+        <div className="note note-butter need-key" style={{ '--t': '-0.4deg' }}>
+          <b>ИИ пока не подключён.</b>{' '}
+          {admin
+            ? <>Подключите бесплатный Gemini или Claude: <a href="#school" className="link" onClick={() => { nav.schoolTab = 'settings'; }}>Школа → Настройки → «ИИ-проверка домашки»</a> — там пошаговая подсказка.</>
+            : <>Его подключает руководитель в «Школа → Настройки».</>}
+        </div>
+      )}
     </HomeworkCard>
   );
 }

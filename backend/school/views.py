@@ -134,7 +134,7 @@ def me(request):
 def config(request):
     from .models import SiteSettings
     st = SiteSettings.get()
-    return Response({"contact_url": st.contact_url or settings.SCHOOL_CONTACT_URL, "ai_enabled": ai.enabled(), "ai_mode": ai.mode(),
+    return Response({"contact_url": st.contact_url or settings.SCHOOL_CONTACT_URL, "ai_enabled": ai.enabled(), "ai_mode": ai.mode(), "ai_provider": ai.provider(),
                      "currency": st.currency or settings.SCHOOL_CURRENCY, "school_name": st.school_name,
                      "bot": st.bot_username or settings.TELEGRAM_BOT_USERNAME, "telegram_enabled": bool(settings.TELEGRAM_BOT_TOKEN),
                      "week_words_count": st.week_words_count, "week_words_days": st.week_words_days,
@@ -513,7 +513,8 @@ class HomeworkViewSet(mixins.ListModelMixin, mixins.RetrieveModelMixin, mixins.C
         try:
             comment = ai.check_homework(hw)
         except Exception as e:  # noqa: BLE001 — показываем причину преподавателю
-            raise ValidationError({"detail": f"ИИ не ответил: {e}"}) from e
+            from .views_extra import _ai_error
+            raise ValidationError({"detail": _ai_error(e)}) from e
         hw.ai_comment = comment
         if request.data.get("approve"):
             hw.status, hw.teacher_comment = Homework.APPROVED, comment

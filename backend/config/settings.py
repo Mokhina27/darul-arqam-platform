@@ -92,6 +92,8 @@ MAX_BOOK_FILE_MB = int(os.environ.get("MAX_BOOK_FILE_MB", "50"))
 
 ANTHROPIC_API_KEY = os.environ.get("ANTHROPIC_API_KEY", "")
 AI_MODEL = os.environ.get("AI_MODEL", "claude-sonnet-5-5")
+GEMINI_API_KEY = os.environ.get("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.environ.get("GEMINI_MODEL", "gemini-flash-latest")
 SCHOOL_CONTACT_URL = os.environ.get("SCHOOL_CONTACT_URL", "https://t.me/")
 SCHOOL_CURRENCY = os.environ.get("SCHOOL_CURRENCY", "₽")
 SITE_URL = os.environ.get("SITE_URL") or (f"https://{DOMAIN}" if DOMAIN else "http://localhost:5173")

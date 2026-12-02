@@ -5,7 +5,8 @@ import { Empty, Hand, Mark, Section, Sticker, Tape } from '../ui.jsx';
 import { fmt } from '../utils.js';
 import { monthLabel, useMoney } from './finance.jsx';
 import { Catalog, Confirm } from './teacher.jsx';
-import { Hint } from './editor.jsx';
+import { Hint, Tip } from './editor.jsx';
+import { nav } from './student.jsx';
 
 function Reports() {
   const money = useMoney();
@@ -74,6 +75,10 @@ function Applications() {
   ) : <Empty>заявок пока нет</Empty>;
 }
 
+const AI_PROVIDERS = [
+  ['gemini', 'Gemini (Google) — бесплатно', 'бесплатный дневной лимит, карта не нужна; ключ — за 2 минуты'],
+  ['claude', 'Claude (Anthropic) — платно', 'оплата по факту, несколько центов за проверку, без дневного лимита'],
+];
 const AI_MODES = [
   ['manual', 'По кнопке', 'преподаватель сам нажимает «Проверить ИИ» в «Проверке»'],
   ['auto', 'Сразу после сдачи', 'ИИ проверяет фото и текст за минуту; замечания видит только преподаватель'],
@@ -84,13 +89,14 @@ function Settings() {
   const { run, toast } = useApp();
   const [s, setS] = useState(null);
   const [testing, setTesting] = useState(false);
-  useEffect(() => { api.settings().then(setS); }, []);
+  const [prov, setProv] = useState('gemini');
+  useEffect(() => { api.settings().then((x) => { setS(x); setProv(x.ai_provider || 'gemini'); }); }, []);
   if (!s) return <Hand className="loading">загружаю…</Hand>;
   async function save(e) {
     e.preventDefault();
     const { ai_key_new: key = '', ...d } = Object.fromEntries(new FormData(e.target));
     const body = { ...d, week_words_count: +d.week_words_count, week_words_days: +d.week_words_days };
-    if (key.trim()) body.ai_key = key.trim();
+    if (key.trim()) body[prov === 'gemini' ? 'gemini_key' : 'ai_key'] = key.trim();
     if (await run(async () => setS(await api.saveSettings(body)), key.trim() ? 'Настройки и ключ сохранены — нажмите «Проверить ключ»' : 'Настройки сохранены')) e.target.elements.ai_key_new.value = '';
   }
   async function test() {
@@ -124,24 +130,57 @@ function Settings() {
       <p className="small mute">Слова подбираются сами из главы, которую группа проходит сейчас, — у каждой группы свои.</p>
 
       <h3 className="sub-h">ИИ-проверка домашки (фото, PDF и текст)</h3>
-      <div className={`ai-status ${s.ai_key_set || s.ai_from_server ? 'on' : ''}`}>
-        {s.ai_key_set ? <>ИИ подключён ✓ <span className="mute">ключ …{s.ai_key_tail}</span></> : s.ai_from_server ? 'ИИ подключён ✓ (ключ задан на сервере)' : 'ИИ пока не подключён'}
+      <p className="small mute">Один ключ на всю школу: преподаватели ничего не регистрируют и не платят, их проверки идут через этот ключ.</p>
+      <label>Какой ИИ проверяет</label>
+      <div className="ai-modes">
+        {AI_PROVIDERS.map(([k, t, d]) => (
+          <label key={k} className="ai-mode">
+            <input type="radio" name="ai_provider" value={k} checked={prov === k} onChange={() => setProv(k)} />
+            <span><b>{t}</b><small>{d}</small></span>
+          </label>
+        ))}
       </div>
-      <Hint title="Как подключить ИИ — 5 минут">
-        <ol>
-          <li>Откройте <a href="https://console.anthropic.com" target="_blank" rel="noopener noreferrer">console.anthropic.com</a> и зарегистрируйтесь (это отдельный кабинет Claude для разработчиков).</li>
-          <li>В разделе <b>Billing</b> пополните баланс картой Visa или Mastercard. Деньги списываются по факту: проверка одной домашки с фото стоит несколько центов.</li>
-          <li>В разделе <b>API Keys</b> нажмите <b>Create Key</b> и скопируйте ключ — он начинается с <code>sk-ant-</code> и показывается один раз.</li>
-          <li>Вставьте его в поле ниже, нажмите «Сохранить», затем «Проверить ключ».</li>
-        </ol>
-        <p>ИИ читает текст, фото тетради и PDF, сверяет с заданием и словами главы и пишет ошибки «было → нужно». Голосовые и видео он не слушает — их проверяет преподаватель.</p>
-      </Hint>
-      <label htmlFor="ss-ai">{s.ai_key_set ? 'Заменить ключ' : 'Ключ Claude API'}</label>
-      <input id="ss-ai" name="ai_key_new" type="password" autoComplete="off" placeholder={s.ai_key_set ? 'оставьте пустым, чтобы не менять' : 'sk-ant-…'} />
-      <div className="row">
-        <button type="button" className="btn soft sm" onClick={test} disabled={testing || !(s.ai_key_set || s.ai_from_server)}>{testing ? 'Проверяю…' : 'Проверить ключ'}</button>
-        {s.ai_key_set && <Confirm onYes={() => run(async () => setS(await api.saveSettings({ ai_key: '' })), 'Ключ удалён')}>Удалить ключ</Confirm>}
-      </div>
+      {(() => {
+        const set = prov === 'gemini' ? s.gemini_key_set : s.ai_key_set;
+        const tail = prov === 'gemini' ? s.gemini_key_tail : s.ai_key_tail;
+        const server = prov === 'gemini' ? s.gemini_from_server : s.ai_from_server;
+        const field = prov === 'gemini' ? 'gemini_key' : 'ai_key';
+        return (
+          <>
+            <div className={`ai-status ${set || server ? 'on' : ''}`}>
+              {set ? <>{prov === 'gemini' ? 'Gemini' : 'Claude'} подключён ✓ <span className="mute">ключ …{tail}</span></> : server ? 'Подключён ✓ (ключ задан на сервере)' : `${prov === 'gemini' ? 'Gemini' : 'Claude'} пока не подключён`}
+            </div>
+            {prov === 'gemini' ? (
+              <Hint title="Как получить бесплатный ключ Gemini — 2 минуты">
+                <ol>
+                  <li>Откройте <a href="https://aistudio.google.com/apikey" target="_blank" rel="noopener noreferrer">aistudio.google.com/apikey</a> и войдите своим Google-аккаунтом (Gmail).</li>
+                  <li>Нажмите <b>Create API key</b> (Создать ключ). Карта не нужна.</li>
+                  <li>Скопируйте ключ — он начинается с <code>AIza</code>.</li>
+                  <li>Вставьте его в поле ниже, нажмите «Сохранить», затем «Проверить ключ».</li>
+                </ol>
+                <p>Бесплатно в пределах дневного лимита Google: для школы обычно хватает. Если лимит закончится, ИИ напишет об этом, и на следующий день всё снова заработает. На бесплатном тарифе Google может использовать присланные данные для улучшения своих продуктов.</p>
+              </Hint>
+            ) : (
+              <Hint title="Как подключить Claude — 5 минут">
+                <ol>
+                  <li>Откройте <a href="https://console.anthropic.com" target="_blank" rel="noopener noreferrer">console.anthropic.com</a> и зарегистрируйтесь.</li>
+                  <li>В разделе <b>Billing</b> пополните баланс картой Visa или Mastercard. Деньги списываются по факту: проверка одной домашки с фото — несколько центов.</li>
+                  <li>В разделе <b>API Keys</b> нажмите <b>Create Key</b> и скопируйте ключ (начинается с <code>sk-ant-</code>).</li>
+                  <li>Вставьте его ниже, нажмите «Сохранить», затем «Проверить ключ».</li>
+                </ol>
+              </Hint>
+            )}
+            <label htmlFor="ss-ai">{set ? 'Заменить ключ' : prov === 'gemini' ? 'Ключ Gemini' : 'Ключ Claude'}</label>
+            <input id="ss-ai" name="ai_key_new" key={prov} type="password" autoComplete="off" placeholder={set ? 'оставьте пустым, чтобы не менять' : prov === 'gemini' ? 'AIza…' : 'sk-ant-…'} />
+            <div className="row">
+              <button type="button" className="btn soft sm" onClick={test} disabled={testing || !(set || server) || prov !== s.ai_provider}>{testing ? 'Проверяю…' : 'Проверить ключ'}</button>
+              {set && <Confirm onYes={() => run(async () => setS(await api.saveSettings({ [field]: '' })), 'Ключ удалён')}>Удалить ключ</Confirm>}
+            </div>
+            {prov !== s.ai_provider && <Tip>Нажмите «Сохранить» внизу, чтобы переключиться на {prov === 'gemini' ? 'Gemini' : 'Claude'}.</Tip>}
+          </>
+        );
+      })()}
+      <p className="small mute">ИИ читает текст, фото тетради и PDF, сверяет с заданием и словами главы и пишет ошибки: ✕ как было → ✓ как правильно. Голосовые и видео он не слушает — их проверяет преподаватель.</p>
       <label className="mt">Когда ИИ проверяет домашку</label>
       <div className="ai-modes">
         {AI_MODES.map(([k, t, d]) => (
@@ -157,7 +196,7 @@ function Settings() {
 }
 
 export function School() {
-  const [tab, setTab] = useState('reports');
+  const [tab, setTab] = useState(() => { const t = nav.schoolTab; nav.schoolTab = null; return t || 'reports'; });
   const tabs = [['reports', 'Отчёты'], ['apps', 'Заявки'], ['catalog', 'Курсы'], ['settings', 'Настройки']];
   return (
     <div className="page">

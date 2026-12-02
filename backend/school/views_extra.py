@@ -359,8 +359,9 @@ def word_audio(request, pk):
 
 
 # ---------- Настройки школы ----------
-SETTINGS_FIELDS = ["school_name", "contact_url", "currency", "bot_username", "week_words_count", "week_words_days", "arabic_font", "ai_mode"]
+SETTINGS_FIELDS = ["school_name", "contact_url", "currency", "bot_username", "week_words_count", "week_words_days", "arabic_font", "ai_mode", "ai_provider"]
 AI_MODE_KEYS = {"manual", "auto", "auto_student"}
+AI_PROVIDER_KEYS = {"gemini", "claude"}
 
 
 @api_view(["GET", "PATCH"])
@@ -377,23 +378,33 @@ def site_settings(request):
                     continue
                 if f == "ai_mode" and val not in AI_MODE_KEYS:
                     continue
+                if f == "ai_provider" and val not in AI_PROVIDER_KEYS:
+                    continue
                 setattr(s, f, str(val).strip().lstrip("@") if f == "bot_username" else val)
-        if "ai_key" in request.data:
-            s.ai_key = str(request.data.get("ai_key") or "").strip()[:300]
+        for f in ("ai_key", "gemini_key"):
+            if f in request.data:
+                setattr(s, f, str(request.data.get(f) or "").strip()[:300])
         s.save()
-    key = (s.ai_key or "").strip()
+    key, gkey = (s.ai_key or "").strip(), (s.gemini_key or "").strip()
     return Response({**{f: getattr(s, f) for f in SETTINGS_FIELDS},
                      "ai_key_set": bool(key), "ai_key_tail": key[-4:] if key else "",
-                     "ai_from_server": bool(settings.ANTHROPIC_API_KEY) and not key})
+                     "ai_from_server": bool(settings.ANTHROPIC_API_KEY) and not key,
+                     "gemini_key_set": bool(gkey), "gemini_key_tail": gkey[-4:] if gkey else "",
+                     "gemini_from_server": bool(settings.GEMINI_API_KEY) and not gkey})
 
 
 # ---------- ИИ: проверка ключа и словарик для рассказа ----------
 def _ai_error(e):
     text = str(e)
-    if "401" in text or "authentication" in text.lower():
+    low = text.lower()
+    if "401" in text or "authentication" in low or "api key not valid" in low or "api_key_invalid" in low or "permission_denied" in low:
         return "Ключ не подошёл — проверьте, что скопировали его целиком"
-    if "credit" in text.lower() or "billing" in text.lower():
+    if "429" in text or "resource_exhausted" in low or "quota" in low:
+        return "Бесплатный лимит ИИ на сейчас исчерпан — попробуйте через минуту или завтра"
+    if "credit" in low or "billing" in low:
         return "На счёте Claude закончились средства — пополните баланс в консоли Anthropic"
+    if "location" in low and "not supported" in low:
+        return "Gemini недоступен из страны, где стоит сервер — выберите Claude"
     return f"ИИ не ответил: {text[:200]}"
 
 

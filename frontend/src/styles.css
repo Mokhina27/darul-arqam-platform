@@ -721,7 +721,7 @@ input[type=file] { padding: 10px; background: var(--paper); border-style: dashed
 
 /* ---------- подсказки и редактор ---------- */
 .hint { margin: 0 0 16px; background: var(--butter); border-radius: 12px; box-shadow: 0 10px 18px -16px rgba(63, 42, 31, .6); max-width: 760px; }
-.hint > summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; padding: 10px 14px; font-weight: 700; color: var(--cocoa); }
+.hint > summary { text-align: left; cursor: pointer; list-style: none; display: flex; align-items: center; gap: 10px; padding: 10px 14px; font-weight: 700; color: var(--cocoa); }
 .hint > summary::-webkit-details-marker { display: none; }
 .hint > summary::after { content: '▾'; margin-left: auto; opacity: .55; transition: transform .2s; }
 .hint[open] > summary::after { transform: rotate(180deg); }
@@ -814,3 +814,22 @@ input[type=file] { padding: 10px; background: var(--paper); border-style: dashed
 @media (max-width: 560px) { .row > .btn { white-space: normal; text-align: center; } }
 .ribbons .ribbon { flex-direction: column; align-items: center; justify-content: flex-start; gap: 3px; }
 .ribbons .count { min-width: 20px; height: 20px; font-size: 11.5px; }
+
+/* ответ ИИ: ❌ было → ✅ правильно */
+.fb { display: grid; gap: 6px; margin-top: 6px; }
+.fb-gap { height: 6px; }
+.fb-line { display: flex; gap: 10px; align-items: flex-start; padding: 6px 12px; border-radius: 10px; }
+.fb-ic { flex: none; display: inline-grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; font: 800 14px/1 var(--sans); color: #fff; margin-top: 3px; }
+.fb-t { min-width: 0; overflow-wrap: anywhere; font-size: 16px; line-height: 1.6; }
+.fb-bad { background: #fbe4df; }
+.fb-bad .fb-ic { background: var(--rose-ink); }
+.fb-bad .fb-t { text-decoration: line-through; text-decoration-color: rgba(180, 87, 74, .55); font-family: var(--arab), var(--sans); font-size: 22px; }
+.fb-good { background: #e3eed8; }
+.fb-good .fb-ic { background: var(--sage-ink); }
+.fb-good .fb-t { font-family: var(--arab), var(--sans); font-size: 22px; font-weight: 600; }
+.fb-why { padding-top: 0; }
+.fb-why .fb-ic { background: var(--latte); font-style: italic; }
+.fb-why .fb-t { color: var(--brown); font-size: 14.5px; }
+.fb-cheer .fb-ic { background: var(--rose); color: var(--rose-ink); }
+.fb-cheer .fb-t { font-style: italic; }
+.fb-text, .fb-plain { margin: 4px 0 0; white-space: pre-wrap; font-size: 15.5px; }

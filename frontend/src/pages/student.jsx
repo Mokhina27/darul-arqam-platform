@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { api } from '../api.js';
 import { useApp } from '../ctx.js';
-import { Ar, Arrow, Clip, Empty, Flower, Hand, Lock, Mark, Pin, Play, Section, SpeakBtn, Sparkle, Stamp, Sticker, Tape } from '../ui.jsx';
+import { Ar, Arrow, Clip, Empty, Feedback, Flower, Hand, Lock, Mark, Pin, Play, Section, SpeakBtn, Sparkle, Stamp, Sticker, Tape } from '../ui.jsx';
 import { NOTE_COLORS, WEEKDAYS, firstName, fmt, hasArabic, nextLesson, tilt } from '../utils.js';
 
 export const nav = { hwChapter: null, review: false };
@@ -360,14 +360,14 @@ export function HomeworkCard({ h, children, showName }) {
       {!showName && h.ai_comment && h.status === 'pending' && (
         <div className="note note-lilac comment" style={{ '--t': '0.6deg' }}>
           <Hand className="comment-k">предварительная проверка ИИ</Hand>
-          <p>{h.ai_comment}</p>
+          <Feedback text={h.ai_comment} />
           <small className="mute">Можешь сразу исправить и отправить ещё раз. Оценку поставит преподаватель.</small>
         </div>
       )}
       {!showName && h.teacher_comment && (
         <div className="note note-rose comment" style={{ '--t': '-0.8deg' }}>
           <Hand className="comment-k">от преподавателя</Hand>
-          <p>{h.teacher_comment}</p>
+          <Feedback text={h.teacher_comment} />
         </div>
       )}
       {children}

@@ -199,10 +199,15 @@ class PlatformFlowTest(TestCase):
         self.assertEqual(self.t.delete(f"/api/chapters/{ch}/word_audio/?ar={quote('كِتَابٌ')}").status_code, 204)
         self.assertEqual(s.get("/api/chapters/").json()[0]["word_audio"], {})
 
-    @override_settings(ANTHROPIC_API_KEY="")
+    @override_settings(ANTHROPIC_API_KEY="", GEMINI_API_KEY="")
     def test_ai_settings(self):
         self.assertFalse(APIClient().get("/api/config/").json()["ai_enabled"])
-        r = self.a.patch("/api/settings/", {"ai_key": "sk-ant-test-1234", "ai_mode": "auto_student"}, format="json")
+        r = self.a.patch("/api/settings/", {"ai_provider": "gemini", "gemini_key": "AIza-test-5678"}, format="json")
+        self.assertTrue(r.json()["gemini_key_set"])
+        self.assertEqual(r.json()["gemini_key_tail"], "5678")
+        self.assertTrue(APIClient().get("/api/config/").json()["ai_enabled"])
+        self.a.patch("/api/settings/", {"gemini_key": ""}, format="json")
+        r = self.a.patch("/api/settings/", {"ai_provider": "claude", "ai_key": "sk-ant-test-1234", "ai_mode": "auto_student"}, format="json")
         self.assertEqual(r.status_code, 200, r.content)
         body = r.json()
         self.assertTrue(body["ai_key_set"])

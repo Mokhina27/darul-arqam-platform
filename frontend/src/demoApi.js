@@ -74,7 +74,7 @@ export function createDemoApi() {
       { id: 4, student: 15, chapter: 1, text: 'اِسْمِي آسِيَا. أَنَا طَالِبَةٌ.', files: [], status: 'pending', teacher_comment: '', ai_comment: '', created_at: '2026-11-28T19:00', reviewed_at: null },
       { id: 1, student: 10, chapter: 1, text: 'اِسْمِي مَرْيَمُ. أَنَا طَالِبَةٌ. أَنَا مِنْ طَشْقَنْدَ.', files: [], status: 'approved', teacher_comment: 'Отлично, Марьям! Всё написано верно, харакаты на месте.', ai_comment: '', created_at: '2026-11-12T10:00', reviewed_at: '2026-11-12T18:00' },
     ],
-    settings: { school_name: 'Darul Arqam', contact_url: 'https://t.me/', currency: '₽', bot_username: 'darul_arqam_bot', week_words_count: 3, week_words_days: 7, arabic_font: 'scheherazade', ai_mode: 'manual', ai_key: 'demo' },
+    settings: { school_name: 'Darul Arqam', contact_url: 'https://t.me/', currency: '₽', bot_username: 'darul_arqam_bot', week_words_count: 3, week_words_days: 7, arabic_font: 'scheherazade', ai_mode: 'manual', ai_key: '', ai_provider: 'gemini', gemini_key: 'demo' },
     applications: [
       { id: 1, full_name: 'Сафия Каримова', phone: '+998 90 123 45 67', course: 2, comment: 'Хочу вечером, после работы', status: 'new', created_at: '2026-11-28T15:20' },
       { id: 2, full_name: 'Робия Усманова', phone: '@robiya', course: 4, comment: '', status: 'done', created_at: '2026-11-20T11:00' },
@@ -221,7 +221,7 @@ export function createDemoApi() {
     async login(login) { role = /admin|director|руковод/i.test(login) ? 'admin' : /teacher|fatima|устаз/i.test(login) ? 'teacher' : 'student'; return this.me(); },
     async register(d) { const u = db.users.find((x) => x.id === 13); Object.assign(u, { full_name: d.full_name || u.full_name, phone: d.phone || u.phone, login: d.email || u.login, group: null }); role = 'newbie'; return this.me(); },
     async logout() { role = 'guest'; },
-    config: () => { const { ai_key: k, ...rest } = db.settings; return ok({ ...rest, ai_enabled: !!k, ai_mode: k ? rest.ai_mode : 'manual', bot: db.settings.bot_username, telegram_enabled: true }); },
+    config: () => { const { ai_key: ck, gemini_key: gk, ...rest } = db.settings; const k = rest.ai_provider === 'gemini' ? gk : ck; return ok({ ...rest, ai_enabled: !!k, ai_mode: k ? rest.ai_mode : 'manual', bot: db.settings.bot_username, telegram_enabled: true }); },
     async inviteInfo(code) { const g = db.groups.find((x) => x.invite_code === code) || fail('Ссылка устарела'); return ok({ name: g.name, course_title: courseTitle(g.course), teacher_name: nameOf(g.teacher) }); },
     async join(code) { const g = db.groups.find((x) => x.invite_code === code) || fail('Ссылка устарела — попросите преподавателя прислать новую'); me().group = g.id; ensureCharges(g); return this.me(); },
     async chapters() {
@@ -322,7 +322,7 @@ export function createDemoApi() {
     async addRecording(r) { db.recordings.unshift({ ...r, id: id(), created_at: now() }); },
     async deleteRecording(rid) { db.recordings = db.recordings.filter((r) => r.id !== rid); },
     async homework() {
-      if (!isT()) return ok(db.homework.filter((h) => h.student === me().id).map(hwOut).map((h) => (db.settings.ai_key && db.settings.ai_mode === 'auto_student' ? h : { ...h, ai_comment: '' })));
+      if (!isT()) return ok(db.homework.filter((h) => h.student === me().id).map(hwOut).map((h) => ((db.settings.ai_provider === 'gemini' ? db.settings.gemini_key : db.settings.ai_key) && db.settings.ai_mode === 'auto_student' ? h : { ...h, ai_comment: '' })));
       const ids = myGroups().map((g) => g.id);
       return ok(db.homework.filter((h) => isA() || ids.includes(db.users.find((u) => u.id === h.student)?.group)).map(hwOut));
     },
@@ -330,14 +330,15 @@ export function createDemoApi() {
       const fl = [...files].map((f) => ({ id: id(), name: f.name, content_type: f.type, url: URL.createObjectURL(f) }));
       const hw = { id: id(), student: me().id, chapter: +chapter, text, files: fl, status: 'pending', teacher_comment: '', ai_comment: '', created_at: now(), reviewed_at: null };
       db.homework.unshift(hw);
-      if (db.settings.ai_key && db.settings.ai_mode !== 'manual') setTimeout(() => { hw.ai_comment = 'Демо-проверка ИИ:\n• كتاب → كِتَابٌ — не хватает огласовок\n• هذا الكتاب جميلة → هٰذَا الْكِتَابُ جَمِيلٌ — «книга» мужского рода\nМолодец, почерк аккуратный!'; }, 2500);
+      if ((db.settings.ai_provider === 'gemini' ? db.settings.gemini_key : db.settings.ai_key) && db.settings.ai_mode !== 'manual') setTimeout(() => { hw.ai_comment = '❌ هذا الكتاب جميلة\n✅ هٰذَا الْكِتَابُ جَمِيلٌ\n💡 الْكِتَابُ — мужского рода, поэтому جَمِيلٌ, а не جَمِيلَة\n\n❌ كتاب\n✅ كِتَابٌ\n💡 не хватает огласовок\n\n🌸 Молодец, почерк аккуратный!'; }, 2500);
     },
     async review(hid, st, comment) { Object.assign(db.homework.find((h) => h.id === hid), { status: st, teacher_comment: comment, reviewed_at: now() }); },
     async aiCheck(hid, approve) {
       await new Promise((r) => setTimeout(r, 700));
       const h = db.homework.find((x) => x.id === hid);
-      const c = 'Демо-пример ответа ИИ — в рабочей версии здесь будет настоящая проверка.\n\n' +
-        (/هٰذِهِ بَابٌ/.test(h.text) ? '• «هٰذِهِ بَابٌ» → «هٰذَا بَابٌ»: слово بَابٌ мужского рода, поэтому هٰذَا.\nОстальные предложения верные. Ты молодец, продолжай в том же духе!' : 'Ошибок не нашла, предложения составлены верно. Ты молодец!');
+      const c = /هٰذِهِ بَابٌ/.test(h.text)
+        ? '❌ هٰذِهِ بَابٌ\n✅ هٰذَا بَابٌ\n💡 بَابٌ — мужского рода, поэтому هٰذَا, а не هٰذِهِ\n\n❌ هذا قلم\n✅ هٰذَا قَلَمٌ\n💡 не хватает огласовок\n\n🌸 Почти идеально, ты молодец!'
+        : '✅ Ошибок нет — всё написано верно!\n\n🌸 Ма шаа Аллаh, так держать!';
       h.ai_comment = c;
       if (approve) Object.assign(h, { status: 'approved', teacher_comment: c, reviewed_at: now() });
       return ok(hwOut(h));
@@ -392,9 +393,9 @@ export function createDemoApi() {
     async applyCourse(d) { db.applications.unshift({ ...d, id: id(), status: 'new', created_at: now() }); },
     async setApplication(aid, st) { db.applications.find((a) => a.id === aid).status = st; },
     async deleteApplication(aid) { db.applications = db.applications.filter((a) => a.id !== aid); },
-    async settings() { const { ai_key: k, ...rest } = db.settings; return ok({ ...rest, ai_key_set: !!k, ai_key_tail: k ? k.slice(-4) : '' }); },
+    async settings() { const { ai_key: k, gemini_key: g, ...rest } = db.settings; return ok({ ...rest, ai_key_set: !!k, ai_key_tail: k ? k.slice(-4) : '', gemini_key_set: !!g, gemini_key_tail: g ? g.slice(-4) : '' }); },
     async saveSettings(d) { Object.assign(db.settings, d); return this.settings(); },
-    async aiTest() { if (!db.settings.ai_key) fail('Сначала вставьте ключ и сохраните настройки'); return ok({ ok: true }); },
+    async aiTest() { if (!(db.settings.ai_provider === 'gemini' ? db.settings.gemini_key : db.settings.ai_key)) fail('Сначала вставьте ключ и сохраните настройки'); return ok({ ok: true }); },
     async aiGlossary(text) {
       const known = new Map(); [...db.chapters.flatMap((c) => [...(c.words || []), ...(c.extra || [])]), ...db.stories.flatMap((x) => x.glossary || [])].forEach((g) => known.set(g.ar, g.ru));
       const words = [...new Set(String(text).split(/\s+/).map((w) => w.replace(/[.,،؛:!?؟«»"]/g, '')).filter(Boolean))];
